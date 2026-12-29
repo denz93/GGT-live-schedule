@@ -41,7 +41,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Known: December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
 - PDF with real text; `pdftotext -layout` reads it.
 - Holds the days each run operates, holiday service, and for each run and day type: blocks, routes, trips, places, times, on-duty time, spread, paid hours, and pay at four rate steps.
-- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these, since they are always XB work.
+- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these as XB work, except when the seniority list shows a driver has bid one (run 199 in January 2027).
 - Traps:
   - "MONDAY THROUGH FRIDAY EXCEPT HOLIDAY EXCEPT FRIDAY" means Monday to Thursday. Ten of the 11 extra board runs are like this, so Friday has 85 runs.
   - An `x` after a time means after midnight: `1253x` is 12:53 a.m. the next day.
@@ -64,11 +64,19 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Days off are two-letter pairs: SS Sat/Sun, SM Sun/Mon, MT Mon/Tue, TW Tue/Wed, WT Wed/Thu, TF Thu/Fri, FS Fri/Sat. SSH is Sat/Sun and holidays.
 - A hold-down reads as run, days off, until: `<run> SSH TFN` means that run, off Sat/Sun/holidays, until further notice.
 - NOVX and SROX appear to mean the driver is on the Novato or Santa Rosa extra board. Those drivers also appear in that division's table, so do not count them twice.
-- A seniority number is not unique: the same number can be a different driver in another division. Identify a driver by division, number and name.
+- **Its numbers are not the agency seniority numbers.** They are positions on that board, and the same position can be a different driver in another division. Match drivers to the seniority list by name.
 - Names are written differently from the mark-up (middle names, comma order). Match them through a reviewed alias list, never by a silent guess.
 
-### Seniority list
-- This is the January 2027 "Final Results - Combined List" PDF. The copy received is a blank page; the owner will provide it again. Do not guess its format before then.
+### Seniority list ("Final Results - Combined List"): changes each sign-up
+- Known: January 2027 sign-up, effective 2027-01-10, revised 2026-12-28. No list received for the December 2026 sign-up.
+- PDF with real text; `pdftotext -layout` reads it. Nine pages, two parts:
+  - "Full-Time Seniority List": seniority number, name, seniority date, run number, days off. 157 drivers.
+  - "Numeric List": the same bids ordered by run number, grouped by division into regular runs, group relief (99xx) and extra board.
+- Extra board places use slot numbers in the run column: 10xx is D1, 20xx is D2, 30xx is D3. These are not runs in the runbook, and most have no days off listed.
+- This list tells the site who is on the extra board for a sign-up: 46 drivers in D1, 6 in D2, 2 in D3. The hold-down list then gives their current status.
+- Checked: the two parts agree, and the days off of all 102 regular and group relief rosters match the January runbook.
+- Run 199 is the one exception. A driver bid it as a regular run, but it is missing from the Numeric List, and the runbook marks it "OPERATED BY EXTRA BOARD".
+- The seniority date is personal. Do not send it to the browser.
 
 ## What to build
 
@@ -109,24 +117,22 @@ Only insiders (drivers) may open the site, possibly by answering something only 
 - The site collects no real input from drivers. It uses the name only to customize the view.
 - Preferences stay in the browser's local storage.
 - The driver sees a personal calendar: days off, hold-down, show-up times.
-- Proposed: also ask for the division, because seniority numbers repeat across divisions.
+- Proposed: use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. It changes each sign-up, so check it against the list in effect.
 
 ### 5. Hosting (Decided)
 A single page application on GitHub Pages. Use hash routing or a 404 fallback, because Pages serves only static files.
 
 ## Open questions
 
-1. **Protecting the data and hosting the server.** The upload API and the database need a server, because GitHub Pages is static and cannot hold the database URI. A check done only in the page can be bypassed, so the server must check access before it sends names or cost. Where the server and the site are hosted is still open. Do not build the gate, or publish any real data, until this is decided.
-2. **Seniority list.** Waiting for a readable copy from the owner.
-
+**Protecting the data and hosting the server.** The upload API and the database need a server, because GitHub Pages is static and cannot hold the database URI. A check done only in the page can be bypassed, so the server must check access before it sends names or cost. Where the server and the site are hosted is still open. Do not build the gate, or publish any real data, until this is decided.
 Assumption, not confirmed by the owner: the site shows all runs, open runs and show-up times, and does not estimate which run a driver will get.
 
 ## Order of work (Proposed)
 
 1. Runbook parser, checked against both books.
-2. Mark-up and hold-down parsers, with the review step.
+2. Seniority list parser, then mark-up and hold-down parsers with the review step.
 3. Database schema and load. The URI is needed here.
-4. Server with the upload API, coordinator review and driver access, once open question 1 is settled.
+4. Server with the upload API, coordinator review and driver access, once the open question is settled.
 5. Main page, then run detail.
 6. Personal view and calendar.
 7. Publish to GitHub Pages.
