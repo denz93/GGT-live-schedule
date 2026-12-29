@@ -29,6 +29,7 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 | Hold-down | An XB driver covering one run for a set period. |
 | Show-up | Reporting at a set time to be available, without a run yet. |
 | Group relief | Rosters 99xx: a different run on each day of the week. |
+| Coordinator | A trusted person, the owner for now, who uploads the new files. |
 | Division | D1 San Rafael, D2 Novato, D3 Santa Rosa, D4 San Francisco. |
 | Spread | Time from first report to final sign-off, including unpaid breaks. |
 
@@ -50,7 +51,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 
 ### Mark-up: changes daily
 - Known sample: Sunday 2026-12-20, printed the evening before.
-- Scanned image with no text, so it needs OCR and a check by a person.
+- The coordinator provides it every day as a scan (Decided). It is an image with no text, so it needs OCR and a check by a person.
 - "Rotation list result", one page per division: driver, show-up time, show-up code, end time, or OFF.
 - "Workdays to Cover": the open runs, with start and end.
 - An open run may be missing from the runbook (9881 in the sample). Show it with the mark-up's times and "no detail available".
@@ -67,28 +68,34 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Names are written differently from the mark-up (middle names, comma order). Match them through a reviewed alias list, never by a silent guess.
 
 ### Seniority list
-- **Open**: not received in readable form. The January 2027 "Final Results - Combined List" PDF is a blank page.
+- This is the January 2027 "Final Results - Combined List" PDF. The copy received is a blank page; the owner will provide it again. Do not guess its format before then.
 
 ## What to build
 
 ### 1. PDF to database (Decided)
-A script converts each PDF into PostgreSQL 18 on the owner's cloud service.
+- A script converts each PDF into PostgreSQL 18 on the owner's cloud service.
+- An upload API lets a coordinator send in the daily mark-up scan. The system then runs the script and stores the result.
 
 Proposed:
 - Python, one parser per file type, with steps: extract, validate, review, load.
+- The same API accepts the other file types too. Only a coordinator can upload, with their own credential, separate from the drivers' gate.
+- After an upload, the coordinator sees what was read next to the scan, fixes mistakes and confirms. Drivers see the new mark-up only after that.
 - Loading the same file twice changes nothing.
 - Validation covers run counts, times in order, totals matching the book, and every open run looked up in the runbook. A failed check blocks the load.
 - Core tables: `source_file`, `signup`, `holiday`, `run`, `run_day`, `run_segment`, `driver`, `driver_alias`, `board_status`, `markup_day`, `show_up`, `open_run`.
 - The database URI is needed only once the parsers pass on the sample files. Ask for it then, to be stored as a secret and never sent in chat.
 
 ### 2. Main page: the day's runs (Decided)
-- All runs for the day, placed by start time on a timeline.
+- A calendar view of all runs for the day, placed by start time on a timeline.
+- A filter by start division, the division where the run begins.
 - A line marks the current time, live to the second.
 - Each run box shows run number, start, end, total work hours and cost.
+- Cost is the highest of the runbook's four pay rates for that run and day type (the "4th" column), from the runbook in effect that day.
 - Clicking a box opens the detail: routes, trips, places and times, blocks, breaks.
 
 Proposed:
-- Show every run and make open runs stand out, with a filter for "open only" and for division.
+- Make open runs stand out, with an "open only" filter.
+- The 11 extra board runs have no pay in the runbook. Show "not listed" instead of a cost.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
@@ -109,18 +116,17 @@ A single page application on GitHub Pages. Use hash routing or a 404 fallback, b
 
 ## Open questions
 
-1. **Protecting the data.** GitHub Pages is static and this repository is public. A check done only in the page can be bypassed, and the page cannot hold the database URI. Names and cost need a check on a server before the data is sent. Do not build the gate, or publish any real data, until this is decided.
-2. **Predicting assignments.** Should the site only show open runs and show-up times, or also estimate which run a driver is likely to get? An estimate needs the dispatcher's assignment rules.
-3. **Cost.** The runbook gives pay at four rate steps. Proposed: each driver picks their step, kept in local storage, and the box shows that amount. The 11 extra board runs have none.
-4. **Daily updates.** Who adds each new PDF, how, and who checks the OCR result?
-5. **Seniority list.** Needs a readable copy.
+1. **Protecting the data and hosting the server.** The upload API and the database need a server, because GitHub Pages is static and cannot hold the database URI. A check done only in the page can be bypassed, so the server must check access before it sends names or cost. Where the server and the site are hosted is still open. Do not build the gate, or publish any real data, until this is decided.
+2. **Seniority list.** Waiting for a readable copy from the owner.
+
+Assumption, not confirmed by the owner: the site shows all runs, open runs and show-up times, and does not estimate which run a driver will get.
 
 ## Order of work (Proposed)
 
 1. Runbook parser, checked against both books.
 2. Mark-up and hold-down parsers, with the review step.
 3. Database schema and load. The URI is needed here.
-4. Server-side access, once open question 1 is settled.
+4. Server with the upload API, coordinator review and driver access, once open question 1 is settled.
 5. Main page, then run detail.
 6. Personal view and calendar.
 7. Publish to GitHub Pages.
