@@ -12,7 +12,7 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 
 ## Rules that always apply
 
-- **This repository is public.** Never commit source PDFs, data extracted from them, driver names, pay amounts, leave details, database credentials, or the questions and answers used for the access gate. This covers fixtures, screenshots, commit messages, issues and pull requests. Use invented data in tests.
+- **This repository is public.** Never commit source PDFs, data extracted from them, driver names, pay amounts, leave details, database credentials, or login credentials. This covers fixtures, screenshots, commit messages, issues and pull requests. Use invented data in tests.
 - Never put the PostgreSQL URI in browser code or in the built site. Read it from the `DATABASE_URL` environment variable.
 - Leave reasons in the source files are private. Store and show only "unavailable" and the return date.
 - All times are Pacific (`America/Los_Angeles`), whatever the visitor's device says.
@@ -35,13 +35,15 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 
 ## Source files
 
+**When files disagree, the bid result (seniority list) wins over the runbook (Decided).** The runbook still supplies the times and trips.
+
 Every source changes over time, each on its own cycle. Store each import as a new dated version, never overwrite history, and choose the version by the date being viewed.
 
 ### Runbook: changes each sign-up
 - Known: December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
 - PDF with real text; `pdftotext -layout` reads it.
 - Holds the days each run operates, holiday service, and for each run and day type: blocks, routes, trips, places, times, on-duty time, spread, paid hours, and pay at four rate steps.
-- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these as XB work, except when the seniority list shows a driver has bid one (run 199 in January 2027).
+- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these as XB work, except when the bid result gives one to a driver (run 199 in January 2027).
 - Traps:
   - "MONDAY THROUGH FRIDAY EXCEPT HOLIDAY EXCEPT FRIDAY" means Monday to Thursday. Ten of the 11 extra board runs are like this, so Friday has 85 runs.
   - An `x` after a time means after midnight: `1253x` is 12:53 a.m. the next day.
@@ -52,6 +54,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 ### Mark-up: changes daily
 - Known sample: Sunday 2026-12-20, printed the evening before.
 - The coordinator provides it every day as a scan (Decided). It is an image with no text, so it needs OCR and a check by a person.
+- Tested: `tesseract.js` read all times, run numbers and codes on the sample correctly, in about 4 seconds for 3 pages. It made small name errors, such as a capital I read as a lowercase l.
 - "Rotation list result", one page per division: driver, show-up time, show-up code, end time, or OFF.
 - "Workdays to Cover": the open runs, with start and end.
 - An open run may be missing from the runbook (9881 in the sample). Show it with the mark-up's times and "no detail available".
@@ -60,6 +63,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 
 ### Extra board (hold-down) seniority: dated, seems weekly
 - Known sample: 2026-12-27. Scanned image, needs OCR and a check by a person.
+- Tested: `tesseract.js` on the whole page misread many names and lost most of the colored text. Cut the table into cells and raise the contrast first, and expect the coordinator to correct more by hand.
 - One table per division, plus a night board: seniority number, name, days off, and a status or hold-down.
 - Days off are two-letter pairs: SS Sat/Sun, SM Sun/Mon, MT Mon/Tue, TW Tue/Wed, WT Wed/Thu, TF Thu/Fri, FS Fri/Sat. SSH is Sat/Sun and holidays.
 - A hold-down reads as run, days off, until: `<run> SSH TFN` means that run, off Sat/Sun/holidays, until further notice.
@@ -75,7 +79,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Extra board places use slot numbers in the run column: 10xx is D1, 20xx is D2, 30xx is D3. These are not runs in the runbook, and most have no days off listed.
 - This list tells the site who is on the extra board for a sign-up: 46 drivers in D1, 6 in D2, 2 in D3. The hold-down list then gives their current status.
 - Checked: the two parts agree, and the days off of all 102 regular and group relief rosters match the January runbook.
-- Run 199 is the one exception. A driver bid it as a regular run, but it is missing from the Numeric List, and the runbook marks it "OPERATED BY EXTRA BOARD".
+- Run 199 is the one exception. A driver bid it as a regular run, but it is missing from the Numeric List, and the runbook marks it "OPERATED BY EXTRA BOARD". The bid result wins, so it is that driver's run, not extra board work.
 - The seniority date is personal. Do not send it to the browser.
 
 ## What to build
@@ -85,7 +89,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - An upload API lets a coordinator send in the daily mark-up scan. The system then runs the script and stores the result.
 
 Proposed:
-- Python, one parser per file type, with steps: extract, validate, review, load.
+- TypeScript, one parser per file type, with steps: extract, validate, review, load. Netlify Functions do not run Python, and one language lets the same parsers run in the API and on a computer. The `pdftotext` program is not available there, so read text PDFs with a JavaScript library such as `pdfjs-dist`.
 - The same API accepts the other file types too. Only a coordinator can upload, with their own credential, separate from the drivers' gate.
 - After an upload, the coordinator sees what was read next to the scan, fixes mistakes and confirms. Drivers see the new mark-up only after that.
 - Loading the same file twice changes nothing.
@@ -99,40 +103,85 @@ Proposed:
 - A line marks the current time, live to the second.
 - Each run box shows run number, start, end, total work hours and cost.
 - Cost is the highest of the runbook's four pay rates for that run and day type (the "4th" column), from the runbook in effect that day.
+- A run with no pay in the runbook shows "N/A" as its cost. This covers the 11 extra board runs and runs that are only on the mark-up.
 - Clicking a box opens the detail: routes, trips, places and times, blocks, breaks.
 
 Proposed:
 - Make open runs stand out, with an "open only" filter.
-- The 11 extra board runs have no pay in the runbook. Show "not listed" instead of a cost.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
 - Design for phones first.
 
-### 3. Access gate (Decided in principle)
-Only insiders (drivers) may open the site, possibly by answering something only drivers know. How it is enforced is **Open**, see below.
+### 3. Login (Decided)
+- The whole site is for drivers only. A driver logs in with their name and seniority number. No email, no password.
+- The site collects no real input from drivers. It uses the name to customize the view.
+
+Proposed:
+- This login is also the access gate, so there is no extra question to answer.
+- Use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. It changes each sign-up, so check it against the list in effect. Until 2027-01-10, use the January list, because no earlier one was received.
+- The API checks the login and returns a signed token that expires. Every request for data needs that token. The page alone never decides who gets in.
+- Known weakness: coworkers can know each other's name and number, and the numbers are easy to guess. Limit login attempts, give the same error for a wrong name or number, and never put anything behind this login that one driver must not see about another.
+- Coordinator uploads use a separate, strong credential. A driver login can never upload.
 
 ### 4. Personal view (Decided)
-- A driver identifies themselves by name and seniority number. No email, no password.
-- The site collects no real input from drivers. It uses the name only to customize the view.
 - Preferences stay in the browser's local storage.
 - The driver sees a personal calendar: days off, hold-down, show-up times.
-- Proposed: use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. It changes each sign-up, so check it against the list in effect.
 
 ### 5. Hosting (Decided)
-A single page application on GitHub Pages. Use hash routing or a 404 fallback, because Pages serves only static files.
+- The site is a single page application on GitHub Pages. Use hash routing or a 404 fallback, because Pages serves only static files.
+- The small backend API runs on Netlify.
+- The database is the owner's PostgreSQL 18 cloud service.
 
-## Open questions
+## The API on Netlify
 
-**Protecting the data and hosting the server.** The upload API and the database need a server, because GitHub Pages is static and cannot hold the database URI. A check done only in the page can be bypassed, so the server must check access before it sends names or cost. Where the server and the site are hosted is still open. Do not build the gate, or publish any real data, until this is decided.
-Assumption, not confirmed by the owner: the site shows all runs, open runs and show-up times, and does not estimate which run a driver will get.
+Facts are from Netlify's documentation, read through search excerpts on 2026-12-29. Check the linked page again before relying on a limit. The design is **Proposed**.
+
+### Limits
+| Limit | Value | Effect here |
+| --- | --- | --- |
+| Normal function time | 60 seconds | Reading the sample mark-up took about 4 seconds on a test machine. Measure it on Netlify, which may be slower. |
+| Memory | 1024 MB by default | The test used about 300 MB. |
+| Request size | 6 MB, about 4.5 MB for files | The largest sample file is under 1 MB. Refuse bigger files with a clear message. |
+| Background function | 15 minutes, 256 KB request | Only needed if reading gets too slow. Save the file first and pass its id, since the file itself is too big. |
+| Free plan | 300 credits a month, 15 per production deploy | The API pauses when credits run out. Deploy only when API code changes, not on every commit. |
+
+Sources: [function configuration](https://docs.netlify.com/build/functions/configuration/), [background functions](https://docs.netlify.com/build/functions/background-functions/), [credit plans](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), [pricing](https://www.netlify.com/pricing/).
+
+### Design
+- Use Netlify Functions in TypeScript, in `netlify/functions/`. Netlify Server is not needed: it is for connections that stay open.
+- Endpoints: driver login, runs for a day, run detail, personal calendar, coordinator login, upload, review and confirm.
+- Upload flow: receive the PDF, read it, save the result as a draft, let the coordinator correct and confirm, then show it to drivers.
+- Send the scan only to our own function. Do not send it to an outside OCR or AI service without the owner's approval, because it holds names.
+- Store the uploaded PDF privately, or delete it after confirmation. Never at a public address.
+
+### Database connection
+- Read `DATABASE_URL` inside the function only, and connect with TLS.
+- Use the provider's pooled connection address if it has one, with a very small pool per function. Netlify closes connections that are idle for 60 seconds, so set the pool's idle timeout lower.
+- Netlify's outgoing addresses change unless [Private Connectivity](https://docs.netlify.com/manage/security/private-connectivity/) is set up. A database that only accepts listed addresses will refuse the API.
+- Use a database user with only the rights the API needs.
+
+### Secrets
+- Set `DATABASE_URL`, the token signing key and the coordinator credential in Netlify's own settings, marked as secret. Values in `netlify.toml` do not reach functions, and that file is public here.
+- A changed value takes effect only after a new deploy. See [environment variables](https://docs.netlify.com/build/functions/environment-variables/).
+- This repository is public, so preview deploys must not get the real database.
+
+### Calls from the GitHub Pages site
+- The site and API are on different domains. Functions must send the CORS headers themselves, on errors too, and answer the browser's `OPTIONS` check first.
+- Allow only the site's own origin, `https://denz93.github.io`, never `*`.
+- Send the login token in the `Authorization` header, not a cookie, because browsers often block cookies between domains.
+- Limit login attempts with the function's `rateLimit` setting. The Free plan allows [two such rules per project](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/): use them for driver login and coordinator login.
+
+## Assumption to confirm
+
+The site shows all runs, open runs and show-up times, and does not estimate which run a driver will get.
 
 ## Order of work (Proposed)
 
 1. Runbook parser, checked against both books.
 2. Seniority list parser, then mark-up and hold-down parsers with the review step.
 3. Database schema and load. The URI is needed here.
-4. Server with the upload API, coordinator review and driver access, once the open question is settled.
+4. API on Netlify: login, upload, coordinator review, data for the site.
 5. Main page, then run detail.
 6. Personal view and calendar.
 7. Publish to GitHub Pages.
