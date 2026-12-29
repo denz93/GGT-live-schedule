@@ -137,16 +137,19 @@ Proposed:
 
 ## The API on Netlify
 
-Facts are from [Netlify's documentation](https://docs.netlify.com/), read through search excerpts on 2026-12-29. Check the linked page again before relying on a limit. The design is **Proposed**.
+Facts were checked against [Netlify's documentation](https://docs.netlify.com/) on 2026-12-29. Add `.md` to a docs page address to get plain text. The design is **Proposed**.
 
 ### Limits
 | Limit | Value | Effect here |
 | --- | --- | --- |
-| Normal function time | 60 seconds | Reading the sample mark-up took about 4 seconds on a test machine. Measure it on Netlify, which may be slower. |
-| Memory | 1024 MB by default | The test used about 300 MB. |
+| Normal function time | 60 seconds | Reading the sample mark-up took about 4 seconds on a test machine. Netlify's default is half a virtual CPU, so expect it to be slower there and measure it. |
+| Memory | 1024 MB; more needs a Pro plan | The test used about 300 MB. |
 | Request size | 6 MB, about 4.5 MB for files | The largest sample file is under 1 MB. Refuse bigger files with a clear message. |
-| Background function | 15 minutes, 256 KB request | Only needed if reading gets too slow. Save the file first and pass its id, since the file itself is too big. |
-| Free plan | 300 credits a month, 15 per production deploy | The API pauses when credits run out. Deploy only when API code changes, not on every commit. |
+| Background function | 15 minutes, 256 KB request, included in the Free plan | Only needed if reading gets too slow. Save the file first and pass its id, since the file itself is too big. |
+| Free plan | 300 credits a month: 15 per production deploy, 10 per hour of function time, 2 per 10,000 requests | When credits run out, all the account's projects stop until the next cycle. Deploy to production only when API code changes, using an `ignore` command. Preview deploys use no credits. |
+| Region | Ohio; changing it needs a Pro plan | Fastest if the database is in the eastern US. |
+
+These limits are for credit-based plans. An account made before 2025-09-04 may be on a legacy plan, which has no background functions.
 
 Sources: [function configuration](https://docs.netlify.com/build/functions/configuration/), [background functions](https://docs.netlify.com/build/functions/background-functions/), [credit plans](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), [pricing](https://www.netlify.com/pricing/).
 
@@ -159,20 +162,20 @@ Sources: [function configuration](https://docs.netlify.com/build/functions/confi
 
 ### Database connection
 - Read `DATABASE_URL` inside the function only, and connect with TLS.
-- Use the provider's pooled connection address if it has one, with a very small pool per function. Netlify closes connections that are idle for 60 seconds, so set the pool's idle timeout lower.
-- Netlify's outgoing addresses change unless [Private Connectivity](https://docs.netlify.com/manage/security/private-connectivity/) is set up. A database that only accepts listed addresses will refuse the API.
+- Use the provider's pooled connection address if it has one, with a very small pool per function. Give the pool a short idle timeout, and reconnect if a connection has closed.
+- Netlify's outgoing addresses change and fixed ones ([Private Connectivity](https://docs.netlify.com/manage/security/private-connectivity/)) are an Enterprise add-on. The database must therefore accept connections from any address, protected by TLS and a strong password.
 - Use a database user with only the rights the API needs.
 
 ### Secrets
 - Set `DATABASE_URL`, the token signing key and the coordinator credential in Netlify's own settings, marked as secret. Values in `netlify.toml` do not reach functions, and that file is public here.
 - A changed value takes effect only after a new deploy. See [environment variables](https://docs.netlify.com/build/functions/environment-variables/).
-- This repository is public, so preview deploys must not get the real database.
+- This repository is public, so preview deploys must not get the real database. Set the real values for the production context only, and set the [untrusted deploys policy](https://docs.netlify.com/build/environment-variables/get-started/#untrusted-deploys-and-sensitive-variables) to "Build without sensitive variables".
 
 ### Calls from the GitHub Pages site
 - The site and API are on different domains. Functions must send the CORS headers themselves, on errors too, and answer the browser's `OPTIONS` check first.
 - Allow only the site's own origin, `https://denz93.github.io`, never `*`.
 - Send the login token in the `Authorization` header, not a cookie, because browsers often block cookies between domains.
-- Limit login attempts with the function's `rateLimit` setting. The Free plan allows [two such rules per project](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/): use them for driver login and coordinator login.
+- Limit login attempts with the function's `rateLimit` setting, which counts per visitor address over at most 180 seconds. The Free plan allows [two such rules per project](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/): use them for driver login and coordinator login.
 
 ## Assumption to confirm
 
