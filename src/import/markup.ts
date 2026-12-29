@@ -1,0 +1,157 @@
+import { crop, darkestChannel, findRules, findSlope, lightestChannel, prepareCell, straighten, type Gray, type Rgb } from './images.ts';
+import type { Ocr, OcrWord } from './ocr.ts';
+import type { Issue, Markup, OpenRun, ShowUp } from './types.ts';
+import { parseDate, parseTime, WEEKDAYS, weekdayOf } from './values.ts';
+
+/** One page after text recognition: its lines of words, and the heights of the rules that split the table. */
+export interface MarkupPage {
+  lines: OcrWord[][];
+  rules: number[];
+}
+
+/** Below this the text reader is unsure, and the value is read again on its own. */
+const SURE = 80;
+
+export async function readMarkup(scans: Rgb[], ocr: Ocr): Promise<Markup> {
+  const pages: MarkupPage[] = [];
+  const issues: Issue[] = [];
+  for (const [index, scan] of scans.entries()) {
+    const image = straighten(darkestChannel(scan), findSlope(lightestChannel(scan)));
+    const lines = await ocr.page(image);
+    for (const line of lines) for (const word of line) await readAgain(word, image, ocr, issues, index + 1);
+    const rules = findRules(image, 'rows', Math.round(image.width * 0.05), Math.round(image.width * 0.93), 0.85, 215);
+    pages.push({ lines, rules: rules.map((r) => (r.start + r.end) / 2) });
+  }
+  const markup = parseMarkup(pages);
+  markup.issues.push(...issues);
+  return markup;
+}
+
+/** Reads a doubtful time or number a second time with only the characters it can hold. */
+async function readAgain(word: OcrWord, image: Gray, ocr: Ocr, issues: Issue[], page: number) {
+  const isTime = parseTime(word.text) !== null;
+  if (word.confidence >= SURE || (!isTime && !/^\d{1,4}$/.test(word.text))) return;
+  const pad = 8;
+  const cell = crop(image, Math.max(0, word.x0 - pad), Math.max(0, word.y0 - pad), Math.min(image.width, word.x1 + pad), Math.min(image.height, word.y1 + pad));
+  const second = await ocr.line(prepareCell(cell), isTime ? '0123456789apx' : '0123456789');
+  if (second.text !== word.text) {
+    issues.push({ severity: 'review', where: `page ${page}`, message: `Unclear value: read as "${word.text}" and as "${second.text}"` });
+  }
+}
+
+export function isMarkup(lines: string[]): boolean {
+  return lines.some((l) => /Rotation list result|Workdays to Cover/i.test(l));
+}
+
+const division = (text: string) => {
+  const m = /^d[il1]v[0oO]([1-4])$/i.exec(text);
+  return m ? Number(m[1]) : null;
+};
+
+/** The text reader takes a capital I at the start of a name for a small l. */
+export function fixName(name: string): string {
+  return name.replace(/(^|[\s-])l(?=[a-z])/g, (all, before: string, at: number) => (/^ll+$/.test(name.slice(at + before.length).split(/\s/)[0]!) ? all : `${before}I`));
+}
+
+export function parseMarkup(pages: MarkupPage[]): Markup {
+  const issues: Issue[] = [];
+  const showUps: ShowUp[] = [];
+  const openRuns: OpenRun[] = [];
+  let serviceDate: string | null = null;
+  let hasOpenRuns = false;
+
+  pages.forEach((page, index) => {
+    const where = `page ${index + 1}`;
+    const text = page.lines.map((l) => l.map((w) => w.text).join(' '));
+    const error = (message: string) => issues.push({ severity: 'error', where, message });
+
+    const date = parseDate(text.find((t) => /^Date/.test(t)) ?? '');
+    if (!date) error('Date not found');
+    else if (serviceDate && serviceDate !== date) error(`Date ${date} differs from ${serviceDate} on the first page`);
+    serviceDate ??= date;
+    const printedDay = /Mark-?Up (Sun|Mon|Tue|Wed|Thu|Fri|Sat)/i.exec(text.join('\n'))?.[1];
+    if (date && printedDay && printedDay !== WEEKDAYS[weekdayOf(date)]) error(`${date} is not a ${printedDay}`);
+
+    const footer = text.findIndex((t) => t.startsWith('HASTUS'));
+    if (footer < 0) error('End of the page not found');
+    const bodyEnd = footer < 0 ? page.lines.length : footer;
+
+    const openHeader = text.findIndex((t) => /^Duty From Start End To$/.test(t));
+    if (text.some((t) => /Workdays to Cover/i.test(t))) {
+      if (openHeader < 0) return void error('Open runs table header not found');
+      hasOpenRuns = true;
+      for (const line of page.lines.slice(openHeader + 1, bodyEnd)) {
+        const [run, from, start, end, to, ...rest] = line.map((w) => w.text);
+        const row = {
+          run: /^\d{1,4}$/.test(run ?? '') ? Number(run) : null,
+          fromDivision: division(from ?? ''), toDivision: division(to ?? ''),
+          start: parseTime(start ?? ''), end: parseTime(end ?? ''),
+        };
+        if (rest.length || Object.values(row).includes(null)) error(`Open run not understood: ${line.map((w) => w.text).join(' ')}`);
+        else openRuns.push(row as OpenRun);
+      }
+      return;
+    }
+
+    const board = /Div[0oO]([1-4]).*Rotation list result/i.exec(text.join('\n'))?.[1];
+    const header = text.findIndex((t) => /^Name Start Duty To End/.test(t));
+    if (!board || header < 0) return void error('Neither a rotation list nor a list of open runs');
+    const column = (name: string) => page.lines[header]!.find((w) => w.text.startsWith(name))!;
+    // Names end well before the Start column, whose values are right aligned under the heading.
+    const nameLimit = column('Start').x0 - 100;
+    const emLimit = page.lines[header]!.find((w) => /^Em/.test(w.text))?.x0 ?? Infinity;
+
+    page.lines.slice(header + 1, bodyEnd).forEach((line, i) => {
+      const name = fixName(line.filter((w) => w.x0 < nameLimit).map((w) => w.text).join(' '));
+      const cells = line.filter((w) => w.x0 >= nameLimit);
+      const top = line[0]!.y0;
+      // Rules below the heading split the drivers into groups.
+      const headerBottom = page.lines[header]![0]!.y1;
+      const section = 1 + page.rules.filter((y) => y > headerBottom + 45 && y < top).length;
+      const row: ShowUp = { division: Number(board), position: i + 1, section, name, status: 'blank', code: null, start: null, end: null };
+      const bad: string[] = [];
+      for (const cell of cells) {
+        const time = parseTime(cell.text);
+        if (time !== null && row.start === null) row.start = time;
+        else if (time !== null && row.end === null) row.end = time;
+        else if (/^D\dW[A-Z]\d{1,2}$/.test(cell.text)) row.code = cell.text;
+        else if (cell.text === 'OFF') row.status = 'off';
+        else if (/^x$/i.test(cell.text) && cell.x0 >= emLimit - 60) row.status = 'unavailable';
+        else if (division(cell.text) === null) bad.push(cell.text);
+      }
+      const label = `division ${board}, line ${i + 1}`;
+      if (row.start !== null || row.end !== null || row.code) {
+        if (row.start === null || row.end === null || !row.code || row.end <= row.start || row.status !== 'blank') {
+          issues.push({ severity: 'error', where: label, message: 'Show-up is incomplete or its times are out of order' });
+        }
+        row.status = 'show_up';
+      }
+      if (bad.length) issues.push({ severity: 'error', where: label, message: `Not understood: ${bad.join(' ')}` });
+      if (!/^[A-Z][A-Za-z.'’-]*( [A-Za-z.'’()-]+)+$/.test(name)) issues.push({ severity: 'review', where: label, message: `Unusual name: ${name}` });
+      showUps.push(row);
+    });
+  });
+
+  if (!serviceDate) throw new Error('Could not read the date of the mark-up.');
+  if (!hasOpenRuns) issues.push({ severity: 'review', where: 'mark-up', message: 'No page of open runs' });
+  if (!showUps.length) issues.push({ severity: 'review', where: 'mark-up', message: 'No rotation list' });
+
+  // Codes such as D1WP4 are numbered from 1 in each group, so a misread or skipped line shows up here.
+  const next = new Map<string, number>();
+  for (const row of showUps) {
+    const m = row.code && /^(D(\d)W[A-Z])(\d+)$/.exec(row.code);
+    if (!m) continue;
+    const expected = (next.get(m[1]!) ?? 0) + 1;
+    if (Number(m[2]) !== row.division || Number(m[3]) !== expected) {
+      issues.push({ severity: 'review', where: `division ${row.division}, line ${row.position}`, message: `Code ${row.code} is out of sequence` });
+    }
+    next.set(m[1]!, Number(m[3]));
+  }
+  const seen = new Set<number>();
+  for (const open of openRuns) {
+    if (open.end <= open.start) issues.push({ severity: 'error', where: `run ${open.run}`, message: 'Ends before it starts' });
+    if (seen.has(open.run)) issues.push({ severity: 'error', where: `run ${open.run}`, message: 'Listed as open twice' });
+    seen.add(open.run);
+  }
+  return { kind: 'markup', serviceDate, showUps, openRuns, issues };
+}
