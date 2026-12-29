@@ -90,7 +90,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 
 Proposed:
 - TypeScript, one parser per file type, with steps: extract, validate, review, load. Netlify Functions do not run Python, and one language lets the same parsers run in the API and on a computer. The `pdftotext` program is not available there, so read text PDFs with a JavaScript library such as `pdfjs-dist`.
-- The same API accepts the other file types too. Only a coordinator can upload, with their own credential, separate from the drivers' gate.
+- The same API accepts the other file types too. Only a coordinator can upload, with their own credential, separate from the driver login.
 - After an upload, the coordinator sees what was read next to the scan, fixes mistakes and confirms. Drivers see the new mark-up only after that.
 - Loading the same file twice changes nothing.
 - Validation covers run counts, times in order, totals matching the book, and every open run looked up in the runbook. A failed check blocks the load.
@@ -116,12 +116,14 @@ Proposed:
 ### 3. Login (Decided)
 - The whole site is for drivers only. A driver logs in with their name and seniority number. No email, no password.
 - The site collects no real input from drivers. It uses the name to customize the view.
+- The login only has to keep outsiders out. Seniority numbers are already posted at work, so coworkers knowing each other's number is not a concern.
 
 Proposed:
 - This login is also the access gate, so there is no extra question to answer.
 - Use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. It changes each sign-up, so check it against the list in effect. Until 2027-01-10, use the January list, because no earlier one was received.
 - The API checks the login and returns a signed token that expires. Every request for data needs that token. The page alone never decides who gets in.
-- Known weakness: coworkers can know each other's name and number, and the numbers are easy to guess. Limit login attempts, give the same error for a wrong name or number, and never put anything behind this login that one driver must not see about another.
+- An outsider who knows a driver's name could try all the numbers, since there are only about 157. Limit login attempts and give the same error for a wrong name or number.
+- Treat everything behind this login as visible to every driver.
 - Coordinator uploads use a separate, strong credential. A driver login can never upload.
 
 ### 4. Personal view (Decided)
@@ -135,7 +137,7 @@ Proposed:
 
 ## The API on Netlify
 
-Facts are from Netlify's documentation, read through search excerpts on 2026-12-29. Check the linked page again before relying on a limit. The design is **Proposed**.
+Facts are from [Netlify's documentation](https://docs.netlify.com/), read through search excerpts on 2026-12-29. Check the linked page again before relying on a limit. The design is **Proposed**.
 
 ### Limits
 | Limit | Value | Effect here |
