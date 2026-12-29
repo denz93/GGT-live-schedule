@@ -24,7 +24,7 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 | --- | --- |
 | Run (or duty) | One driver's work for one day. The runbook says "Run", the mark-up says "Duty"; same number. |
 | Block | One bus's work for the day. A run can use several blocks. In the UI, call the drawn shape a "run box" to avoid confusion. |
-| Sign-up | The period one runbook covers. |
+| Sign-up (shake-up) | The period one runbook covers. |
 | Mark-up | The daily sheet with XB show-up times and open runs. |
 | Hold-down | An XB driver covering one run for a set period. |
 | Show-up | Reporting at a set time to be available, without a run yet. |
