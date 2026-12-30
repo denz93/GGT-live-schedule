@@ -108,17 +108,24 @@ Proposed:
 
 ### 2. Main page: the day's runs (Decided)
 - A calendar view of all runs for the day, placed by start time on a timeline.
-- A filter by start division, the division where the run begins.
+- A filter by start division, the division where the run begins. Several divisions can be chosen together.
 - A line marks the current time, live to the second.
 - Each run box shows run number, start, end, total work hours and cost.
 - Cost is the highest of the runbook's four pay rates for that run and day type (the "4th" column), from the runbook in effect that day.
 - A run with no pay in the runbook shows "N/A" as its cost. This covers the 11 extra board runs and runs that are only on the mark-up.
-- Clicking a box opens the detail: routes, trips, places and times, blocks, breaks.
+- Only the start time has a place on the timeline. A box begins there and is just wide enough for its text; its width says nothing about the end.
+- The timeline is wide enough that runs starting a few minutes apart are easy to tell apart.
+- The day navigation and the filters stay at the bottom of the screen and never cover the runs.
+- Clicking a box opens the detail: the summary, then only the routes, layovers and breaks with their times. No places, trips or blocks.
+- The run list and run detail also work without a connection, from a copy saved on the device, because a runbook does not change during a sign-up.
 
 Proposed:
 - Make open runs stand out, with an "open only" filter.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
-- One row per run, sorted by start. The box is drawn to scale, so the whole day fits on a phone without scrolling sideways.
+- A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline scrolls sideways, and runs share a row where they fit. It opens at the present time.
+- Runs that have started are dimmed.
+- A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as bringing a bus to the yard, is not listed.
+- The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over an hour old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
 - Design for phones first.
@@ -172,7 +179,7 @@ Sources: [function configuration](https://docs.netlify.com/build/functions/confi
 
 ### Design
 - Use Netlify Functions in TypeScript, in `netlify/functions/`. Netlify Server is not needed: it is for connections that stay open.
-- Endpoints: driver login, runs for a day, run detail, personal calendar, coordinator login, upload, review and confirm.
+- Endpoints: driver login, runs for a day, run detail, the schedule to save on the device, personal calendar, coordinator login, upload, review and confirm.
 - Upload flow: receive the PDF, read it, send the result back to the coordinator to correct, store it once confirmed, then show it to drivers.
 - Send the scan only to our own function. Do not send it to an outside OCR or AI service without the owner's approval, because it holds names.
 - The uploaded PDF is not stored.
@@ -213,6 +220,6 @@ Steps 1 to 6 are built. Step 7 needs the owner's Netlify and GitHub settings; th
 ## Working on the code
 
 - `npm run typecheck`, `npm test`, `npm run build`. The database tests need `TEST_DATABASE_URL`, an empty PostgreSQL 18 database. README.md has the rest.
-- `src/import/` reads the files, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site.
+- `src/import/` reads the files, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site. `web/sw.js` is the service worker that keeps the site's own files for use offline; `web/src/offline.ts` keeps the schedule.
 - Change tables with a new file in `db/migrations/`, never by editing one that was applied.
 - The upload function opens files while running that Netlify's bundler does not find: they are listed in `netlify.toml`. After changing `pdfjs-dist` or `tesseract.js`, bundle the functions with `@netlify/zip-it-and-ship-it` and read a scan with the result, because the ordinary tests do not catch a missing file.
