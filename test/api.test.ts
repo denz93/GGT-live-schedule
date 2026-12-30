@@ -6,11 +6,12 @@ import { serve } from '../src/api/http.ts';
 import { coordinatorLogin, driverLogin } from '../src/api/login.ts';
 import { closePool } from '../src/api/pool.ts';
 import { mainRoutes } from '../src/api/routes.ts';
-import type { Day, Plan, RunDetail } from '../src/api/types.ts';
+import type { Day, Plan, RunDetail, Schedule } from '../src/api/types.ts';
 import { upload } from '../src/api/upload.ts';
 import { connect } from '../src/import/db.ts';
 import { loadExtracted } from '../src/import/load.ts';
 import type { RunDay } from '../src/import/types.ts';
+import { savedDay, savedRun } from '../web/src/schedule.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const options = { skip: url ? false : 'TEST_DATABASE_URL is not set' };
@@ -111,7 +112,7 @@ test('the number of the list in effect and of the next one both count', options,
 
 test('nothing is shown without a login, and drivers cannot do what a coordinator does', options, async () => {
   const { token } = (await logIn('Sample Bo', 2)).body;
-  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names']) {
+  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'schedule', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names']) {
     assert.equal((await call('GET', path)).status, 401, path);
     assert.equal((await call('GET', path, { token: `${token}x` })).status, 401, path);
   }
@@ -167,6 +168,32 @@ test('a corrected mark-up shows up for drivers, and can be corrected again', opt
   assert.deepEqual(detail.book?.segments[0]?.places, [{ code: 'D1', name: null, relief: false }, { code: 'Aaa', name: 'A Street', relief: true }]);
   assert.equal((await call<RunDetail>('GET', 'run?date=2027-02-01&run=900', { token: driver })).body.book, null);
   assert.equal((await call('GET', 'run?date=2027-02-01&run=12', { token: driver })).status, 404);
+});
+
+test('the schedule to save has the same runs as each day, and names nobody', options, async () => {
+  const { token } = (await logIn('Sample Bo', 2)).body;
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const markup = { kind: 'markup', serviceDate: at(3), openRuns: [{ run: 900, fromDivision: 2, toDivision: 2, start: 600, end: 900 }],
+    showUps: [{ division: 1, section: 1, name: 'Sample Bo', status: 'off' }] };
+  assert.equal((await call('POST', 'scan', { token: await coordinator(), body: { sha256: 'f'.repeat(64), data: markup } })).status, 200);
+  try {
+    const saved = (await call<Schedule>('GET', 'schedule', { token })).body;
+    assert.ok(!JSON.stringify(saved).includes('Sample'));
+    assert.ok(saved.days.length > 120);
+    for (const date of Array.from({ length: 9 }, (_, i) => at(i))) {
+      const { showUps: _, ...live } = (await call<Day>('GET', `day?date=${date}`, { token })).body;
+      assert.deepEqual(savedDay(saved, date), { ...live, showUps: [] }, date);
+      for (const { run } of live.runs) {
+        const detail = (await call<RunDetail>('GET', `run?date=${date}&run=${run}`, { token })).body;
+        for (const segment of detail.book?.segments ?? []) delete segment.places;
+        assert.deepEqual(savedRun(saved, date, run), detail, `${date} ${run}`);
+      }
+    }
+    assert.equal(savedDay(saved, '2020-02-01'), null);
+    assert.equal(savedRun(saved, at(1), 12), null);
+  } finally {
+    await db.query(`DELETE FROM source_file WHERE kind = 'markup' AND effective_date = $1`, [at(3)]);
+  }
 });
 
 test('a hold-down list fills the personal calendar once the name is matched', options, async () => {

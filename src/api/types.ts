@@ -44,7 +44,8 @@ export interface Segment {
   block: string | null;
   route: string | null;
   trip: string | null;
-  places: { code: string; name: string | null; relief: boolean }[];
+  /** Left out of the saved schedule, because the site does not show it. */
+  places?: { code: string; name: string | null; relief: boolean }[];
   leave: number;
   arrive: number;
 }
@@ -52,7 +53,20 @@ export interface Segment {
 export interface RunDetail extends Run {
   date: string;
   /** Null when the run is only on the mark-up. */
-  book: { start: number; end: number; driving: number; paid: number; segments: Segment[] } | null;
+  book: Book | null;
+}
+
+/** What the runbook says about a run. */
+export interface Book { start: number; end: number; driving: number; paid: number; segments: Segment[] }
+
+/**
+ * The schedule from yesterday on, for use without a connection. Most days have the same runs as another one, so the
+ * lists of runs are kept apart from the days. It has no show-ups, because those name drivers.
+ */
+export interface Schedule {
+  days: (Omit<Day, 'runs' | 'showUps'> & { /** Index in `runLists`. */ runList: number })[];
+  runLists: (Run & { /** Key in `books`. */ book: string | null })[][];
+  books: Record<string, Book>;
 }
 
 export type PlanKind = 'show_up' | 'run' | 'off' | 'unavailable' | 'board' | 'unknown';

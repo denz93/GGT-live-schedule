@@ -51,6 +51,8 @@ npm run api
 npm run dev
 ```
 
+The service worker, which lets the site open without a connection, is only part of the built site (`npm run build`).
+
 ### Put it online
 
 1. On Netlify, add a project from this repository. `netlify.toml` has the build settings.

@@ -2,7 +2,8 @@ import type { ClientBase } from 'pg';
 import { requireSession } from './auth.ts';
 import { ApiError, dateParam, type Handler } from './http.ts';
 import { withDb } from './pool.ts';
-import type { Day, Run, RunDetail, Segment, Signup } from './types.ts';
+import { pacificToday } from './today.ts';
+import type { Book, Day, Run, RunDetail, Schedule, Segment, Signup } from './types.ts';
 
 const RUN_COLUMNS = `run_no AS run, start_min AS start, end_min AS "end", start_division AS "startDivision", end_division AS "endDivision",
   on_duty_min AS "onDuty", cost, extra_board AS "extraBoard", is_open AS open`;
@@ -52,6 +53,39 @@ export async function readRun(db: ClientBase, date: string, run: number): Promis
   };
 }
 
+/** Longer than most sign-ups. The site asks again while it is used, so the end of a longer one follows later. */
+const SCHEDULE_DAYS = 130;
+
+/** Every day from `from` on that a sign-up covers, with the detail of every run. */
+export async function readSchedule(db: ClientBase, from: string): Promise<Schedule> {
+  const days = await db.query<{ date: string; start: string; end: string | null; holiday: string | null; service: Day['service']; markup: string | null; at: Date | null }>(
+    `SELECT d::date::text AS date, s.start_date::text AS start, s.end_date::text AS "end", v.holiday, v.day_type AS service, m.id AS markup, m.confirmed_at AS at
+     FROM generate_series($1::date, $1::date + $2::int, interval '1 day') d CROSS JOIN LATERAL signup_on(d::date) s
+     LEFT JOIN LATERAL service_on(d::date) v ON true LEFT JOIN source_file m ON m.id = source_for('markup', d::date)
+     ORDER BY d`, [from, SCHEDULE_DAYS]);
+  const schedule: Schedule = { days: [], runLists: [], books: {} };
+  // These four decide which runs a day has, see runs_on.
+  const known = new Map<string, number>();
+  for (const { start, end, markup, at, ...head } of days.rows) {
+    const key = [start, head.service, new Date(`${head.date}T00:00:00Z`).getUTCDay(), markup].join();
+    let runList = known.get(key);
+    if (runList === undefined) {
+      const runs = await db.query<Schedule['runLists'][number][number]>(`SELECT run_day_id AS book, ${RUN_COLUMNS} FROM runs_on($1) ORDER BY start_min, run_no`, [head.date]);
+      runList = schedule.runLists.push(runs.rows) - 1;
+      known.set(key, runList);
+    }
+    schedule.days.push({ ...head, signup: { start, end }, markupConfirmedAt: at?.toISOString() ?? null, runList });
+  }
+  const ids = [...new Set(schedule.runLists.flat().flatMap((r) => r.book ?? []))];
+  const books = await db.query<Omit<Book, 'segments'> & { id: string }>(
+    'SELECT id, start_min AS start, end_min AS "end", driving_min AS driving, paid_min AS paid FROM run_day WHERE id = ANY ($1)', [ids]);
+  for (const { id, ...book } of books.rows) schedule.books[id] = { ...book, segments: [] };
+  const segments = await db.query<Segment & { id: string }>(
+    'SELECT run_day_id AS id, kind, block, route, trip, leave_min AS leave, arrive_min AS arrive FROM run_segment WHERE run_day_id = ANY ($1) ORDER BY run_day_id, seq', [ids]);
+  for (const { id, ...segment } of segments.rows) schedule.books[id]!.segments.push(segment);
+  return schedule;
+}
+
 export const day: Handler = async (request, url) => {
   requireSession(request);
   const date = dateParam(url, 'date');
@@ -64,4 +98,9 @@ export const run: Handler = async (request, url) => {
   const number = url.searchParams.get('run') ?? '';
   if (!/^\d{1,5}$/.test(number)) throw new ApiError(400, 'run must be a number.');
   return withDb((db) => readRun(db, date, Number(number)));
+};
+
+export const schedule: Handler = async (request) => {
+  requireSession(request);
+  return withDb((db) => readSchedule(db, pacificToday(new Date(Date.now() - 86_400_000))));
 };

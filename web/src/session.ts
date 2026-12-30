@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { readSaved, type Saved } from './offline.ts';
 
 export type Session = { token: string; expiresAt: string } & ({ role: 'driver'; driver: { id: string; name: string } } | { role: 'coordinator' });
 
@@ -69,9 +70,14 @@ export async function request<T>(path: string, token?: string, body?: unknown): 
 
 const REFRESH_MS = 5 * 60_000;
 
-/** Reads from the API, and again every few minutes and when the person comes back to the page. */
-export function useData<T>(path: string | null, token: string): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
-  const [state, setState] = useState<{ path: string | null; data: T | null; error: string | null }>({ path: null, data: null, error: null });
+interface Shown<T> { path: string | null; data: T | null; error: string | null; /** When the data was saved; null if it comes from the server. */ savedAt: string | null }
+
+/**
+ * Reads from the API, and again every few minutes and when the person comes back to the page. With `fromSaved` it shows
+ * the saved schedule first, until the server answers.
+ */
+export function useData<T>(path: string | null, token: string, fromSaved?: (saved: Saved) => T | null) {
+  const [state, setState] = useState<Shown<T>>({ path: null, data: null, error: null, savedAt: null });
   const [loading, setLoading] = useState(false);
   const latest = useRef(0);
   const readAt = useRef(0);
@@ -82,24 +88,35 @@ export function useData<T>(path: string | null, token: string): { data: T | null
     readAt.current = Date.now();
     setLoading(true);
     request<T>(path, token).then(
-      (data) => turn === latest.current && setState({ path, data, error: null }),
-      // Keep what is on the screen when only the refresh failed.
-      (error: Error) => turn === latest.current && setState((old) => ({ path, data: old.path === path ? old.data : null, error: error.message })),
+      (data) => turn === latest.current && setState({ path, data, error: null, savedAt: null }),
+      // Keep what is on the screen when only the refresh failed, but not when the server says that it is wrong.
+      (error: RequestError) => turn === latest.current && setState((old) =>
+        ({ ...(old.path === path && !(error.status >= 400 && error.status < 500) ? old : { path, data: null, savedAt: null }), error: error.message })),
     ).finally(() => turn === latest.current && setLoading(false));
   }, [path, token]);
 
   useEffect(() => {
+    let left = false;
+    if (path && fromSaved) {
+      void readSaved().then((saved) => {
+        const data = saved && !left ? fromSaved(saved) : null;
+        if (data) setState((old) => (old.path === path && old.data ? old : { path, data, error: old.path === path ? old.error : null, savedAt: saved!.savedAt }));
+      });
+    }
     reload();
     const refresh = () => document.visibilityState === 'visible' && Date.now() - readAt.current > REFRESH_MS - 1000 && reload();
     const timer = setInterval(refresh, REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
+    addEventListener('online', reload);
     return () => {
+      left = true;
       latest.current++;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
+      removeEventListener('online', reload);
     };
   }, [reload]);
 
   const current = state.path === path;
-  return { data: current ? state.data : null, error: current ? state.error : null, loading: loading || !current, reload };
+  return { data: current ? state.data : null, error: current ? state.error : null, savedAt: current ? state.savedAt : null, loading: loading || !current, reload };
 }

@@ -1,109 +1,143 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Day, Run } from '../../src/api/types.ts';
 import { link } from './app.tsx';
+import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
+import { keepSaved, readSaved } from './offline.ts';
 import { RunSheet } from './run-sheet.tsx';
+import { arrange, savedDay } from './schedule.ts';
 import { useData, usePreference, type Session } from './session.ts';
-import { clock, cost, daysBetween, DIVISIONS, duration, longDate, moment, shortClock, signupText, useNow } from './time.ts';
+import { clock, cost, daysBetween, duration, longDate, moment, shortClock, signupText, useNow } from './time.ts';
 
 export function Runs({ session, date, selected }: { session: Session; date: string; selected: number | null }) {
-  const { data, error, reload } = useData<Day>(`day?date=${date}`, session.token);
-  const [division, setDivision] = usePreference<number | null>(session, 'division', null);
+  const { data, error, savedAt, reload } = useData<Day>(`day?date=${date}`, session.token, (s) => savedDay(s, date));
+  const [divisions, setDivisions] = useDivisions(session);
   const [only, setOnly] = usePreference<'open' | 'xb' | null>(session, 'only', null);
   const [search, setSearch] = useState('');
 
-  const inDivision = useMemo(() => data?.runs.filter((r) => !division || r.startDivision === division) ?? [], [data, division]);
-  const shown = inDivision.filter((r) => (search ? String(r.run).startsWith(search) : only === 'open' ? r.open : only === 'xb' ? r.extraBoard : true));
+  const inDivision = useMemo(() => data?.runs.filter((r) => !divisions.length || (r.startDivision !== null && divisions.includes(r.startDivision))) ?? [], [data, divisions]);
+  const shown = useMemo(
+    () => inDivision.filter((r) => (search ? String(r.run).startsWith(search) : only === 'open' ? r.open : only === 'xb' ? r.extraBoard : true)),
+    [inDivision, search, only]);
   const count = { open: inDivision.filter((r) => r.open).length, xb: inDivision.filter((r) => r.extraBoard).length };
   const toggle = (value: 'open' | 'xb') => setOnly(only === value ? null : value);
 
+  useEffect(() => {
+    // A mark-up that is newer than the saved schedule: save it again, so that the open runs are there offline too.
+    if (!data || savedAt) return;
+    void readSaved().then((s) => {
+      const saved = s?.days.find((d) => d.date === date);
+      if (saved && saved.markupConfirmedAt !== data.markupConfirmedAt) void keepSaved(session.token, { force: true });
+    });
+  }, [data, savedAt, date, session.token]);
+
   return (
-    <>
-      <div className="filters">
-        <div className="segments" role="group" aria-label="Division where the run starts">
-          <button type="button" aria-pressed={!division} onClick={() => setDivision(null)}>All</button>
-          {Object.entries(DIVISIONS).map(([d, name]) => (
-            <button key={d} type="button" aria-pressed={division === Number(d)} aria-label={`Division ${d}, ${name}`} onClick={() => setDivision(Number(d))}>D{d}<span className="wide"> {name}</span></button>
-          ))}
-        </div>
-        <button type="button" className="chip open" aria-pressed={only === 'open'} onClick={() => toggle('open')}>Open {data?.markupConfirmedAt ? count.open : ''}</button>
-        <button type="button" className="chip xb" aria-pressed={only === 'xb'} onClick={() => toggle('xb')}><span className="wide">Extra board </span><span className="narrow">XB </span>{data ? count.xb : ''}</button>
-        <input className="find" type="search" inputMode="numeric" placeholder="Run no." aria-label="Find a run by number" value={search} onChange={(e) => setSearch(e.target.value.replace(/\D/g, ''))} />
-      </div>
-      {data && <DayNote day={data} />}
-      {error && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
+    <div className="page">
+      {data && <DayNote day={data} saved={savedAt !== null} />}
+      {savedAt && <SavedNote at={savedAt} error={error} reload={reload} />}
+      {error && !savedAt && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
       {!data && !error && <p className="notice">Loading runs…</p>}
       {data && !data.runs.length && <p className="notice">No runs for {longDate(date)}. {data.service || !data.signup ? 'No shake-up that covers this day has been loaded.' : 'The runbook of this shake-up is missing, or does not say which service runs that day.'}</p>}
       {data && data.runs.length > 0 && !shown.length && (
         <p className="notice">
           {search ? `No run starting with ${search} here on this day.` : only === 'open' && !data.markupConfirmedAt ? 'Open runs come from the mark-up, which is not in yet for this day.' : 'No runs match.'}{' '}
-          <button type="button" className="quiet" onClick={() => { setSearch(''); setOnly(null); setDivision(null); }}>Show all runs</button>
+          <button type="button" className="quiet" onClick={() => { setSearch(''); setOnly(null); setDivisions([]); }}>Show all runs</button>
         </p>
       )}
-      {data && shown.length > 0 && <Timeline all={data.runs} runs={shown} date={date} />}
+      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} search={search} /> : <div className="fill" />}
+      <Controls view="runs" date={date}>
+        <div className="filters">
+          <DivisionPicker chosen={divisions} onChange={setDivisions} label="Divisions where the run starts" />
+          <button type="button" className="chip open" aria-pressed={only === 'open'} onClick={() => toggle('open')}>Open {data?.markupConfirmedAt ? count.open : ''}</button>
+          <button type="button" className="chip xb" aria-pressed={only === 'xb'} onClick={() => toggle('xb')}><span className="wide">Extra board </span><span className="narrow">XB </span>{data ? count.xb : ''}</button>
+        </div>
+        <input className="find" type="search" inputMode="numeric" placeholder="Run no." aria-label="Find a run by number" value={search} onChange={(e) => setSearch(e.target.value.replace(/\D/g, ''))} />
+      </Controls>
       {selected && <RunSheet session={session} date={date} run={selected} onClose={() => { location.hash = link('runs', date); }} />}
-    </>
+    </div>
+  );
+}
+
+/** Says that this is the saved copy. While the newest one is on its way, only if that takes long. */
+function SavedNote({ at, error, reload }: { at: string; error: string | null; reload: () => void }) {
+  return (
+    <p className={`saved${error ? '' : ' waiting'}`} role="status">
+      Saved copy from {moment(at)}. {error ? <>Newer open runs may be missing. <button type="button" className="quiet" onClick={reload}>Try again</button></> : 'Looking for changes…'}
+    </p>
   );
 }
 
 const SERVICE = { weekday: 'weekday', saturday: 'Saturday', sunday: 'Sunday and holiday' };
 
-function DayNote({ day }: { day: Day }) {
+function DayNote({ day, saved }: { day: Day; saved: boolean }) {
   return (
     <p className="daynote">
       {day.holiday && <strong>{day.holiday}. </strong>}
       {day.service && `${day.runs.length} runs, ${SERVICE[day.service]} service. `}
       {day.signup && `Shake-up ${signupText(day.signup)}. `}
-      {day.markupConfirmedAt ? `Mark-up confirmed ${moment(day.markupConfirmedAt)}.` : <em>No mark-up for this day yet, so open runs are not shown.</em>}
+      {day.markupConfirmedAt ? `Mark-up confirmed ${moment(day.markupConfirmedAt)}.` : saved ? 'No mark-up in the saved copy, so open runs are not shown.' : 'No mark-up for this day yet, so open runs are not shown.'}
     </p>
   );
 }
 
-function Timeline({ all, runs, date }: { all: Run[]; runs: Run[]; date: string }) {
-  // The scale covers the whole day, so that it does not jump when the filter changes.
-  const from = Math.floor(Math.min(...all.map((r) => r.start)) / 60) * 60;
-  const to = Math.ceil(Math.max(...all.map((r) => r.end)) / 60) * 60;
-  const left = (minute: number) => ((minute - from) / (to - from)) * 100;
-  const hours = Array.from({ length: (to - from) / 60 + 1 }, (_, i) => from + i * 60);
+/** Width of a minute, in rem: five minutes are 20 pixels apart. */
+const MINUTE = 0.25;
+/** Room for a box, in minutes. The text of the longest box is a little narrower. */
+const BOX = 38;
+const TICK = 15;
+const rem = (minutes: number) => `${minutes * MINUTE}rem`;
 
+function Timeline({ all, runs, date, selected, search }: { all: Run[]; runs: Run[]; date: string; selected: number | null; search: string }) {
   const now = useNow();
   // A run stays on the day it started, so just after midnight yesterday's late runs still have the line.
   const minute = daysBetween(date, now.date) * 1440 + now.seconds / 60;
-  const live = minute >= from && minute <= to;
+  // The scale covers every start of the day, so that it does not jump when the filter changes.
+  const from = Math.floor(Math.min(...all.map((r) => r.start)) / 60) * 60;
+  const live = minute >= from && minute <= Math.max(...all.map((r) => r.end));
+  const to = Math.ceil((Math.max(...all.map((r) => r.start), live ? minute : 0) + BOX) / TICK) * TICK;
+  const ticks = Array.from({ length: (to - from) / TICK }, (_, i) => from + i * TICK);
 
-  const next = runs.findIndex((r) => r.start >= minute);
-  const list = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    // Once, on opening today: bring the runs that start about now into view.
-    if (live && next > 3) list.current?.children[next - 3]?.scrollIntoView({ block: 'start' });
+  const placed = useMemo(() => arrange(runs, BOX), [runs]);
+  const rows = Math.max(...placed.map((p) => p.row)) + 1;
+
+  const scroller = useRef<HTMLElement>(null);
+  const pixels = () => MINUTE * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  useLayoutEffect(() => {
+    // Once, on opening the day: go to the run asked for, or to the present time.
+    const goal = all.find((r) => r.run === selected)?.start ?? (live ? minute : from);
+    scroller.current!.scrollLeft = (goal - from) * pixels() - scroller.current!.clientWidth / 4;
   }, []);
+  useLayoutEffect(() => {
+    // A filter can leave nothing in view. Then go to the nearest run that is left, or to the one whose number was typed.
+    const { scrollLeft, clientWidth } = scroller.current!;
+    const left = from + scrollLeft / pixels();
+    const right = left + clientWidth / pixels();
+    const typed = runs.filter((r) => String(r.run) === search);
+    const wanted = typed.length ? typed : runs;
+    if (wanted.some((r) => r.start + BOX > left && r.start < right)) return;
+    const distance = (r: Run) => Math.min(Math.abs(r.start - left), Math.abs(r.start - right));
+    const nearest = wanted.reduce((a, b) => (distance(b) < distance(a) ? b : a));
+    scroller.current!.scrollLeft = (nearest.start - from) * pixels() - clientWidth / 4;
+  }, [runs, search]);
 
   return (
-    <section className="timeline" aria-label={`Runs on ${longDate(date)} by start time`}>
-      <div className="axis" aria-hidden="true">
-        {hours.slice(0, -1).map((h) => <span key={h} className={(h / 60) % 3 ? 'minor' : ''} style={{ left: `${left(h)}%` }}>{shortClock(h).replace(':00', '')}</span>)}
-        {live && <time className="flag" style={{ left: `clamp(2.9rem, ${left(minute)}%, 100% - 2.9rem)` }}>{clock(Math.floor(minute)).replace(' ', `:${String(now.seconds % 60).padStart(2, '0')} `)}</time>}
-      </div>
-      <div className="rows">
-        {hours.slice(1, -1).map((h) => <i key={h} className={(h / 60) % 3 ? 'hour minor' : 'hour'} style={{ left: `${left(h)}%` }} />)}
-        <ol ref={list}>
-          {runs.map((r) => {
-            const right = left(r.start) > 50;
-            return (
-              <li key={r.run}>
-                <a
-                  className={`run${r.open ? ' open' : r.extraBoard ? ' xb' : ''}${live && minute >= r.end ? ' done' : ''}${right ? ' right' : ''}`}
-                  href={link('runs', date, r.run)}
-                  style={right ? { right: `${100 - left(r.end)}%`, minWidth: `${left(r.end) - left(r.start)}%` } : { left: `${left(r.start)}%`, minWidth: `${left(r.end) - left(r.start)}%` }}
-                >
-                  <i className="bar" style={{ width: `${left(r.end) - left(r.start)}cqw` }} />
-                  <span className="line"><b>{r.run}</b>{r.open && <em>Open</em>}{r.extraBoard && <em>XB</em>}<span className="cost">{cost(r.cost)}</span></span>
-                  <span className="line"><span>{shortClock(r.start)}–{shortClock(r.end)}</span><span className="hours">{r.onDuty === null ? 'hours N/A' : duration(r.onDuty)}</span></span>
-                </a>
-              </li>
-            );
-          })}
+    <section ref={scroller} className="timeline" tabIndex={0} aria-label={`Runs on ${longDate(date)} by start time`}>
+      <div className="scale" style={{ width: rem(to - from) }}>
+        <div className="axis" aria-hidden="true">
+          {ticks.map((t) => <span key={t} className={t % 60 ? '' : 'full'} style={{ left: rem(t - from) }}>{t % 60 ? shortClock(t).slice(0, -1) : shortClock(t).replace(':00', '')}</span>)}
+          {live && <time className="flag" style={{ left: `max(2.9rem, ${rem(minute - from)})` }}>{clock(Math.floor(minute)).replace(' ', `:${String(now.seconds % 60).padStart(2, '0')} `)}</time>}
+        </div>
+        {ticks.slice(1).map((t) => <i key={t} className={t % 60 ? 'tick' : 'tick full'} style={{ left: rem(t - from) }} />)}
+        {live && <div className="now" style={{ left: rem(minute - from) }} aria-hidden="true" />}
+        <ol style={{ height: `${rows * 3.1}rem` }}>
+          {placed.map(({ run: r, row }) => (
+            <li key={r.run} style={{ left: rem(r.start - from), top: `${row * 3.1}rem` }}>
+              <a className={`run${r.open ? ' open' : r.extraBoard ? ' xb' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
+                <span className="line"><b>{r.run}</b>{r.open && <em>Open</em>}{r.extraBoard && <em>XB</em>}<span>{cost(r.cost)}</span></span>
+                <span className="line"><span><strong>{shortClock(r.start)}</strong>–{shortClock(r.end)}</span><span>{r.onDuty === null ? 'hours N/A' : duration(r.onDuty)}</span></span>
+              </a>
+            </li>
+          ))}
         </ol>
-        {live && <div className="now" style={{ left: `${left(minute)}%` }} aria-hidden="true" />}
       </div>
     </section>
   );
