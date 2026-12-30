@@ -1,0 +1,112 @@
+// All data here is invented.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseBoard, type Cell } from '../src/import/board.ts';
+import { findRules, findSlope, straighten, type Gray } from '../src/import/images.ts';
+import { fixName, parseMarkup, type MarkupPage } from '../src/import/markup.ts';
+import { oneLetterApart, suggestDriver } from '../src/import/names.ts';
+import type { OcrWord } from '../src/import/ocr.ts';
+
+const line = (y: number, ...words: [number, string][]): OcrWord[] => words.map(([x0, text]) => ({ text, confidence: 95, x0, y0: y, x1: x0 + text.length * 20, y1: y + 30 }));
+
+const rotation = (rows: OcrWord[][], day = 'Sunday'): MarkupPage => ({
+  lines: [
+    line(80, [960, 'Div01'], [1087, '-'], [1112, 'Rotation'], [1289, 'list'], [1360, 'result']),
+    line(130, [34, 'Date:'], [146, '03/07/2027']),
+    line(180, [34, 'D1'], [98, 'Mark-Up'], [265, day]),
+    line(290, [34, 'Name'], [1219, 'Start'], [1497, 'Duty'], [1613, 'To'], [1971, 'End'], [2068, 'Em...'], [2295, 'Off'], [2364, 'Type']),
+    ...rows,
+    line(3000, [39, 'HASTUS'], [178, '2018.1']),
+  ],
+  rules: [250, 356, 505, 2980],
+});
+const ROWS = [
+  line(400, [34, 'llla'], [176, 'Ann'], [2376, 'OFF']),
+  line(450, [34, 'Sample'], [171, 'Bo'], [1187, '515a'], [1443, 'D1WP1'], [1613, 'div01'], [1922, '535p']),
+  line(520, [34, 'Test'], [171, 'Cy'], [1166, '1145a'], [1443, 'D1WN1'], [1613, 'divO1'], [1904, '1200x']),
+  line(570, [34, 'Example'], [174, 'Di'], [2082, 'X']),
+  line(620, [34, 'Other'], [174, 'Ed']),
+];
+const open: MarkupPage = {
+  lines: [
+    line(80, [988, 'Workdays'], [1222, 'to'], [1281, 'Cover']), line(130, [37, 'Date:'], [164, '03/07/2027']),
+    line(290, [244, 'Duty'], [379, 'From'], [861, 'Start'], [1160, 'End'], [1277, 'To']),
+    line(400, [293, '22'], [377, 'div01'], [824, '448p'], [1102, '1253x'], [1278, 'div02']),
+    line(3000, [39, 'HASTUS']),
+  ],
+  rules: [],
+};
+
+test('reads a mark-up', () => {
+  const read = parseMarkup([rotation(ROWS), open]);
+  assert.deepEqual(read.issues, []);
+  assert.equal(read.serviceDate, '2027-03-07');
+  assert.deepEqual(read.showUps.map((s) => [s.section, s.name, s.status, s.code, s.start, s.end]), [
+    [1, 'Illa Ann', 'off', null, null, null],
+    [1, 'Sample Bo', 'show_up', 'D1WP1', 315, 1055],
+    [2, 'Test Cy', 'show_up', 'D1WN1', 705, 1440],
+    [2, 'Example Di', 'unavailable', null, null, null],
+    [2, 'Other Ed', 'blank', null, null, null],
+  ]);
+  assert.deepEqual(read.openRuns, [{ run: 22, fromDivision: 1, toDivision: 2, start: 1008, end: 1493 }]);
+});
+
+test('flags a mark-up that does not add up', () => {
+  const messages = (pages: MarkupPage[]) => parseMarkup(pages).issues.map((i) => i.message).join('\n');
+  assert.match(messages([rotation(ROWS, 'Monday')]), /not a Mon/);
+  assert.match(messages([rotation([line(400, [34, 'Sample'], [171, 'Bo'], [1187, '515a'], [1443, 'D1WP1'])])]), /incomplete/);
+  assert.match(messages([rotation([line(400, [34, 'Sample'], [171, 'Bo'], [1187, '515a'], [1443, 'D1WP2'], [1922, '535p'])])]), /out of sequence/);
+  assert.match(messages([rotation([line(400, [34, 'Sample'], [171, 'Bo'], [1187, '5I5a'])])]), /Not understood/);
+});
+
+test('repairs a capital I read as l', () => {
+  assert.equal(fixName('llla lan'), 'Illa Ian');
+  assert.equal(fixName('Sample Bo ll'), 'Sample Bo ll');
+});
+
+const row = (...texts: string[]): Cell[] => texts.map((text) => ({ text, confidence: 95 }));
+const board = (...rows: Cell[][]) => parseBoard([[row('', 'Division 1 Seniority', '', '12/27/2026'), row('Sen.', 'Name', 'Days off', ''), ...rows]]);
+
+test('reads the hold-down list without the reason for an absence', () => {
+  const read = board(
+    row('1', 'Sample, Bo', 'SS', ''), row('2', 'Example, Ann', '', '36 SSH TEN'), row('3', 'Test, Cy', '', 'Vac. 2-Jan. (SS)'),
+    row('4', 'Other, Ed', '', 'Nights TF'), row('', '', '', ''), row('', 'D1 Night Board Seniority', '', ''), row('4', 'Other, Ed', 'TF', ''),
+  );
+  assert.deepEqual(read.issues, []);
+  assert.equal(read.listDate, '2026-12-27');
+  assert.deepEqual(read.entries.map((e) => [e.position, e.status, e.daysOff, e.holdDownRun, e.until, e.untilFurtherNotice, e.nightBoard]), [
+    [1, 'available', 'SS', null, null, false, false], [2, 'hold_down', 'SSH', 36, null, true, false],
+    [3, 'unavailable', 'SS', null, '2027-01-02', false, false], [4, 'nights', 'TF', null, null, false, false], [4, 'nights', 'TF', null, null, false, true],
+  ]);
+  assert.doesNotMatch(JSON.stringify(read), /vac/i);
+  assert.doesNotMatch(JSON.stringify(board(row('1', 'Sample, Bo', '', 'Some private reason TFN (SS)'))), /private/i);
+});
+
+test('flags a hold-down list that does not agree with itself', () => {
+  const messages = (...rows: Cell[][]) => board(...rows).issues.map((i) => i.message).join('\n');
+  assert.match(messages(row('4', 'Other, Ed', '', 'Nights TF')), /not found on the night board/);
+  assert.match(messages(row('4', 'Other, Ed', '', 'NOVX')), /Not found in division 2/);
+  assert.match(messages(row('4', 'Other, Ed', 'QQ', '')), /Days off not understood/);
+  assert.equal(board(row('3', 'Aa, Bb', 'SS', ''), row('a', 'Cc, Dd', 'SS', ''), row('5', 'Ee, Ff', 'SS', '')).entries[1]!.position, 4);
+});
+
+test('suggests a driver only when one fits', () => {
+  const drivers = [{ id: '1', name: 'Sample JR Bo Lee' }, { id: '2', name: 'Example Ann' }, { id: '3', name: 'Example Ann Marie' }, { id: '4', name: 'Double-Name Cy' }];
+  assert.equal(suggestDriver('Sample, Bo', drivers), '1');
+  assert.equal(suggestDriver('Sanple, Bo', drivers), '1');
+  assert.equal(suggestDriver('Example, Ann', drivers), null);
+  assert.equal(suggestDriver('Double, Cy', drivers), '4');
+  assert.equal(suggestDriver('Nobody, Here', drivers), null);
+  assert.equal(oneLetterApart('marin', 'martin'), true);
+  assert.equal(oneLetterApart('bo', 'jo'), false);
+});
+
+test('finds rules on a turned page', () => {
+  const width = 1000;
+  const height = 400;
+  const image: Gray = { width, height, data: new Uint8Array(width * height).fill(255) };
+  for (const top of [100, 200, 300]) for (let x = 0; x < width; x++) for (const t of [0, 1]) image.data[(top + t + Math.round(0.005 * (x - 500))) * width + x] = 0;
+  const slope = findSlope(image);
+  assert.ok(Math.abs(slope - 0.005) <= 0.0005, String(slope));
+  assert.equal(findRules(straighten(image, slope), 'rows', 100, 900, 0.8, 130, 2).length, 3);
+});

@@ -1,0 +1,11 @@
+node_modules/
+out/
+.env
+.env.*
+!.env.example
+# Source files and anything read from them must never be committed: this repository is public.
+*.pdf
+*.png
+*.jpg
+*.traineddata
+*.pem
