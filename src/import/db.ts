@@ -5,9 +5,16 @@ import { Client, type ClientBase, type ClientConfig } from 'pg';
 // Also right on Netlify, where this code is bundled into netlify/functions, which is as deep as src/import.
 const migrations = new URL('../../db/migrations/', import.meta.url);
 
+/** Puts the line breaks back into a certificate. Pasting it into a one-line field turns them into spaces or `\\n`, or drops them. */
+export function pemLines(text: string): string {
+  const certificates = [...text.replaceAll('\\n', '\n').matchAll(/-----BEGIN CERTIFICATE-----([^-]*)-----END CERTIFICATE-----/g)];
+  if (!certificates.length) throw new Error('DATABASE_CA_CERT is not a certificate. It must include the BEGIN and END lines.');
+  return certificates.map((m) => `-----BEGIN CERTIFICATE-----\n${m[1]!.replace(/\s+/g, '').replace(/.{64}(?=.)/g, '$&\n')}\n-----END CERTIFICATE-----\n`).join('');
+}
+
 /** Connection settings from DATABASE_URL. The address is a secret: it is never printed. */
 export async function connectionConfig(env: NodeJS.ProcessEnv = process.env): Promise<ClientConfig> {
-  const raw = env.DATABASE_URL;
+  const raw = env.DATABASE_URL?.trim();
   if (!raw) throw new Error('DATABASE_URL is not set. See the README for where to put it.');
   let url: URL;
   try {
@@ -20,7 +27,7 @@ export async function connectionConfig(env: NodeJS.ProcessEnv = process.env): Pr
   url.searchParams.delete('sslmode');
   // Aiven signs its certificates with a private authority, so the client needs that certificate to check the server:
   // as text on a host such as Netlify, or as a file on a computer.
-  const ca = env.DATABASE_CA_CERT?.replaceAll('\\n', '\n') ?? (env.DATABASE_CA_FILE ? await readFile(env.DATABASE_CA_FILE, 'utf8') : undefined);
+  const ca = (env.DATABASE_CA_CERT ? pemLines(env.DATABASE_CA_CERT) : undefined) ?? (env.DATABASE_CA_FILE ? await readFile(env.DATABASE_CA_FILE, 'utf8') : undefined);
   return {
     connectionString: url.href,
     ssl: local ? false : { rejectUnauthorized: true, ...(ca ? { ca } : {}) },
