@@ -1,7 +1,7 @@
 import { groupLines, type TextItem, type TextLine } from './pdf-text.ts';
 import type { DayType, Holiday, Issue, Roster, RunDay, Runbook, Segment, SegmentKind } from './types.ts';
 import { bidDivision } from './seniority.ts';
-import { divisionOf, parseDate, parseDuration, parseMoney, parseTime } from './values.ts';
+import { divisionOf, notSunday, parseDate, parseDuration, parseMoney, parseTime, weekdayOf } from './values.ts';
 
 /** Left edges of the columns in the HASTUS "Run Book report", in points. */
 const COL = { block: 30, route: 66, type: 100, trip: 131, between: 172, leave: 415, arrive: 460, time: 508, spread: 553, pay: 600 };
@@ -24,6 +24,7 @@ export function parseRunbook(pages: TextLine[][]): Runbook {
   const effectiveDate = parseDate(/Effective: (\S+)/.exec(head)?.[1] ?? '');
   const bookCode = /Roster set: (\S+)/.exec(head)?.[1];
   if (!effectiveDate || !bookCode) throw new Error('Could not read the effective date and book code from the runbook.');
+  if (weekdayOf(effectiveDate) !== 0) issues.push(notSunday(effectiveDate));
   for (const page of runPages) {
     const text = page.map((l) => l.text).join('\n');
     if (parseDate(/Effective: (\S+)/.exec(text)?.[1] ?? '') !== effectiveDate) {

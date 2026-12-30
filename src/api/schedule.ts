@@ -2,15 +2,14 @@ import type { ClientBase } from 'pg';
 import { requireSession } from './auth.ts';
 import { ApiError, dateParam, type Handler } from './http.ts';
 import { withDb } from './pool.ts';
-import type { Day, Run, RunDetail, Segment } from './types.ts';
+import type { Day, Run, RunDetail, Segment, Signup } from './types.ts';
 
 const RUN_COLUMNS = `run_no AS run, start_min AS start, end_min AS "end", start_division AS "startDivision", end_division AS "endDivision",
   on_duty_min AS "onDuty", cost, extra_board AS "extraBoard", is_open AS open`;
 
 export async function readDay(db: ClientBase, date: string): Promise<Day> {
-  // In effect that day: a loaded file that starts later does not count.
-  const head = await db.query<Pick<Day, 'holiday' | 'service' | 'signup'>>(
-    `SELECT s.holiday, s.day_type AS service, f.effective_date::text AS signup FROM service_on($1) s JOIN source_file f ON f.id = s.signup_id`, [date]);
+  const signup = await db.query<Signup>('SELECT start_date::text AS start, end_date::text AS "end" FROM signup_on($1)', [date]);
+  const head = await db.query<Pick<Day, 'holiday' | 'service'>>('SELECT holiday, day_type AS service FROM service_on($1)', [date]);
   const markup = await db.query<{ id: string; at: Date }>(`SELECT id, confirmed_at AS at FROM source_file WHERE id = source_for('markup', $1)`, [date]);
   const runs = await db.query<Run>(`SELECT ${RUN_COLUMNS} FROM runs_on($1) ORDER BY start_min, run_no`, [date]);
   const showUps = await db.query<Day['showUps'][number]>(
@@ -19,7 +18,8 @@ export async function readDay(db: ClientBase, date: string): Promise<Day> {
      WHERE s.source_file_id = $1 ORDER BY s.division, s.position`, [markup.rows[0]?.id ?? null]);
   return {
     date,
-    ...(head.rows[0] ?? { holiday: null, service: null, signup: null }),
+    ...(head.rows[0] ?? { holiday: null, service: null }),
+    signup: signup.rows[0] ?? null,
     markupConfirmedAt: markup.rows[0]?.at.toISOString() ?? null,
     runs: runs.rows,
     showUps: showUps.rows,

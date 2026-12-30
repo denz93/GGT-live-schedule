@@ -54,11 +54,11 @@ after(async () => {
 
 test('a new database is set up by the coordinator', options, async () => {
   const token = await coordinator();
-  assert.deepEqual((await call('GET', 'status', { token })).body, { ready: false, files: [] });
+  assert.deepEqual((await call('GET', 'status', { token })).body, { ready: false, files: [], signups: [] });
   const early = await logIn('Sample Bo', 2);
   assert.equal(early.status, 503);
   assert.match(early.body.error, /not set up/);
-  assert.equal((await call('POST', 'setup', { token })).body.applied.length, 2);
+  assert.equal((await call('POST', 'setup', { token })).body.applied.length, 3);
   assert.equal((await call('POST', 'setup', { token })).body.applied.length, 0);
 
   await loadExtracted(db, {
@@ -98,7 +98,7 @@ test('nothing is shown without a login, and drivers cannot do what a coordinator
   const [body, signature] = token.split('.');
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url').toString()), role: 'coordinator' })).toString('base64url');
   assert.equal((await call('GET', 'status', { token: `${forged}.${signature}` })).status, 401);
-  for (const [method, path] of [['GET', 'status'], ['GET', 'names'], ['POST', 'names'], ['POST', 'setup'], ['POST', 'scan'], ['POST', 'upload']] as const) {
+  for (const [method, path] of [['GET', 'status'], ['GET', 'names'], ['POST', 'names'], ['POST', 'setup'], ['POST', 'signup-end'], ['POST', 'scan'], ['POST', 'upload']] as const) {
     assert.equal((await call(method, path, { token, ...(method === 'POST' ? { body: {} } : {}) })).status, 403, path);
   }
   assert.equal((await call('POST', 'coordinator/login', { body: { password: 'wrong' } })).status, 401);
@@ -173,6 +173,25 @@ test('a hold-down list fills the personal calendar once the name is matched', op
   assert.equal(late.nameConfirmed, true);
   assert.deepEqual(late.days.map((d) => [d.kind, d.run]), [['unknown', null], ['show_up', null], ['run', 8], ['off', null], ['off', null], ['run', 8]]);
   assert.equal((await call('GET', 'plan?from=2027-01-01&to=2028-02-05', { token: driver })).status, 400);
+});
+
+test('a last day entered by the coordinator ends a sign-up early', options, async () => {
+  const token = await coordinator();
+  const at = async (date: string) => (await call<Day>('GET', `day?date=${date}`, { token })).body;
+  const end = (start: string, last: string | null) => call('POST', 'signup-end', { token, body: { start, end: last } });
+  assert.deepEqual((await at('2027-02-02')).signup, { start: '2020-01-05', end: '2099-01-03' }, 'the next one decides');
+  assert.equal((await at('2099-01-05')).runs.length, 0, 'the old book does not run on when only the new seniority list is here');
+
+  assert.equal((await end('2020-01-05', '2027-02-02')).status, 200);
+  assert.deepEqual((await call('GET', 'status', { token })).body.signups, [{ start: '2099-01-04', end: null, entered: false }, { start: '2020-01-05', end: '2027-02-02', entered: true }]);
+  assert.equal((await at('2027-02-02')).runs.length, 3);
+  assert.deepEqual([(await at('2027-02-03')).signup, (await at('2027-02-03')).runs], [null, []]);
+  assert.equal((await logIn('Sample Bo', 2)).status, 200, 'drivers can still log in between two sign-ups');
+
+  assert.equal((await end('2020-01-05', null)).status, 200);
+  assert.equal((await at('2027-02-03')).runs.length, 3);
+  assert.equal((await end('2020-01-05', '2020-01-04')).status, 400);
+  assert.equal((await end('2020-01-12', '2020-02-04')).status, 404);
 });
 
 test('uploads that are not a readable PDF are refused', options, async () => {

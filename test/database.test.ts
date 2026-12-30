@@ -87,6 +87,10 @@ test('a new sign-up takes over on its date, and a file with errors is refused', 
   await loadExtracted(db, book('2027-06-06', [run(8, 'weekday')]), sha('e'), { confirm: true });
   assert.deepEqual((await runs('2027-06-04')).map((r) => r.run_no), [7]);
   assert.deepEqual((await runs('2027-06-07')).map((r) => r.run_no), [8]);
+  assert.deepEqual((await db.query(`SELECT start_date::text, end_date::text FROM signup_on('2027-06-05')`)).rows, [{ start_date: '2027-01-03', end_date: '2027-06-05' }]);
+  assert.equal((await db.query(`SELECT source_for('seniority', '2027-06-07') AS id`)).rows[0].id, null, 'bids do not carry over');
+  assert.equal((await db.query(`SELECT source_for('board', '2027-06-07') AS id`)).rows[0].id, null);
+  await assert.rejects(loadExtracted(db, book('2027-07-05', [run(9, 'weekday')]), sha('f'), { confirm: true }), /signup_starts_on_sunday/);
   const broken = { ...book('2027-07-04', [run(9, 'weekday')]), issues: [{ severity: 'error' as const, where: 'run 9', message: 'Misread' }] };
   await assert.rejects(loadExtracted(db, broken, sha('f'), { confirm: true }), /Misread/);
   const twice = book('2027-07-04', [run(9, 'weekday'), run(9, 'weekday')]);

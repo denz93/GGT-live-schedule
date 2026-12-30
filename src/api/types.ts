@@ -24,13 +24,15 @@ export interface ShowUpRow {
   end: number | null;
 }
 
+export interface Signup { start: string; end: string | null }
+
 export interface Day {
   date: string;
   holiday: string | null;
   /** Null when no runbook covers the day, or its service is not known. */
   service: 'weekday' | 'saturday' | 'sunday' | null;
-  /** First day of the sign-up in effect. */
-  signup: string | null;
+  /** The sign-up that covers the day. `end` is null while it is not known. */
+  signup: Signup | null;
   /** When the mark-up of this day was confirmed; null when there is none. */
   markupConfirmedAt: string | null;
   runs: Run[];

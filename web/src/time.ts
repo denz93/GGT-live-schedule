@@ -55,6 +55,8 @@ export function formatDate(date: string, options: Intl.DateTimeFormatOptions): s
 export const longDate = (date: string) => formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' });
 export const mediumDate = (date: string) => formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' });
 
+export const signupText = (s: { start: string; end: string | null }) => `${mediumDate(s.start)} ${s.end ? `to ${mediumDate(s.end)}` : 'until the next one starts'}`;
+
 export const moment = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 

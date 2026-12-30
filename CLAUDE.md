@@ -8,7 +8,7 @@ Labels: **Decided** comes from the owner. **Proposed** is a default that stands 
 
 A website for Golden Gate Transit extra board (XB) drivers, the backup drivers. It shows which runs exist, which are open, and each driver's show-up time and days off, so that a driver can plan one step ahead before the dispatcher assigns the work.
 
-Today XB drivers get this by reading several PDFs every day. The site replaces that reading. It shows the planned schedule and assignments, not live bus positions.
+Today XB drivers get this by reading several PDFs every day. The site replaces that reading. It is not for public use. It shows the planned schedule and assignments, not live bus positions.
 
 ## Rules that always apply
 
@@ -24,7 +24,7 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 | --- | --- |
 | Run (or duty) | One driver's work for one day. The runbook says "Run", the mark-up says "Duty"; same number. |
 | Block | One bus's work for the day. A run can use several blocks. In the UI, call the drawn shape a "run box" to avoid confusion. |
-| Sign-up (shake-up) | The period one runbook covers. |
+| Sign-up (shake-up) | The period one runbook covers. It starts on a Sunday. |
 | Mark-up | The daily sheet with XB show-up times and open runs. |
 | Hold-down | An XB driver covering one run for a set period. |
 | Show-up | Reporting at a set time to be available, without a run yet. |
@@ -38,6 +38,13 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 **When files disagree, the bid result (seniority list) wins over the runbook (Decided).** The runbook still supplies the times and trips.
 
 Every source changes over time, each on its own cycle. Store each import as a new dated version, never overwrite history, and choose the version by the date being viewed.
+
+### Sign-up (shake-up) dates
+- **Decided:** a sign-up has a start date, always a Sunday, and an end date. The end date can also follow from the start of the next sign-up.
+- The runbook and the seniority list print the start as their effective date. None of the files read so far prints an end date.
+- Proposed: a sign-up ends the day before the next one starts, or on a last day the coordinator enters on the upload page, whichever comes first. Without either, it goes on.
+- Proposed: a day after the end shows no runs. A runbook, seniority list or hold-down list never counts outside its own sign-up. If the new seniority list arrives before the new runbook, the old runbook still stops.
+- A file whose effective date is not a Sunday is refused.
 
 ### Runbook: changes each sign-up
 - Known: December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).

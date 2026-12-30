@@ -3,7 +3,7 @@ import type { Day, Run } from '../../src/api/types.ts';
 import { link } from './app.tsx';
 import { RunSheet } from './run-sheet.tsx';
 import { useData, usePreference, type Session } from './session.ts';
-import { clock, cost, daysBetween, DIVISIONS, duration, longDate, moment, shortClock, useNow } from './time.ts';
+import { clock, cost, daysBetween, DIVISIONS, duration, longDate, moment, shortClock, signupText, useNow } from './time.ts';
 
 export function Runs({ session, date, selected }: { session: Session; date: string; selected: number | null }) {
   const { data, error, reload } = useData<Day>(`day?date=${date}`, session.token);
@@ -32,7 +32,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
       {data && <DayNote day={data} />}
       {error && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
       {!data && !error && <p className="notice">Loading runs…</p>}
-      {data && !data.runs.length && <p className="notice">No runs for {longDate(date)}. {data.signup ? 'The runbook does not say which service runs that day.' : 'No runbook has been loaded for that day.'}</p>}
+      {data && !data.runs.length && <p className="notice">No runs for {longDate(date)}. {data.service || !data.signup ? 'No shake-up that covers this day has been loaded.' : 'The runbook of this shake-up is missing, or does not say which service runs that day.'}</p>}
       {data && data.runs.length > 0 && !shown.length && (
         <p className="notice">
           {search ? `No run starting with ${search} here on this day.` : only === 'open' && !data.markupConfirmedAt ? 'Open runs come from the mark-up, which is not in yet for this day.' : 'No runs match.'}{' '}
@@ -52,6 +52,7 @@ function DayNote({ day }: { day: Day }) {
     <p className="daynote">
       {day.holiday && <strong>{day.holiday}. </strong>}
       {day.service && `${day.runs.length} runs, ${SERVICE[day.service]} service. `}
+      {day.signup && `Shake-up ${signupText(day.signup)}. `}
       {day.markupConfirmedAt ? `Mark-up confirmed ${moment(day.markupConfirmedAt)}.` : <em>No mark-up for this day yet, so open runs are not shown.</em>}
     </p>
   );

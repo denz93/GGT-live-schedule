@@ -110,11 +110,9 @@ export async function readPlan(db: ClientBase, driverId: string, from: string, t
       SELECT * FROM show_up x WHERE x.source_file_id = day.markup_id AND x.name_key IN (SELECT name_key FROM mine) ORDER BY x.position LIMIT 1
     ) m ON true
     LEFT JOIN driver_bid bid ON bid.source_file_id = day.bid_id AND bid.driver_id = $1
-    -- A new sign-up ends the hold-downs of the one before, so an older list says nothing about it.
     LEFT JOIN LATERAL (
-      SELECT x.* FROM board_status x JOIN source_file f ON f.id = x.source_file_id
+      SELECT * FROM board_status x
       WHERE x.source_file_id = day.board_id AND x.name_key IN (SELECT name_key FROM mine) AND x.state <> 'other_division'
-        AND f.effective_date >= (SELECT effective_date FROM source_file WHERE id = s.signup_id)
       ORDER BY x.night_board, x.division LIMIT 1
     ) b ON true
     LEFT JOIN roster r ON r.signup_id = s.signup_id

@@ -5,5 +5,5 @@ import { mainRoutes } from '../../src/api/routes.ts';
 export default (request: Request) => serve(request, mainRoutes);
 
 export const config: Config = {
-  path: ['/api/day', '/api/run', '/api/plan', '/api/status', '/api/setup', '/api/scan', '/api/names'],
+  path: ['/api/day', '/api/run', '/api/plan', '/api/status', '/api/setup', '/api/signup-end', '/api/scan', '/api/names'],
 };

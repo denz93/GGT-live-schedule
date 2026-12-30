@@ -64,6 +64,11 @@ export function weekdayOf(date: string): number {
   return new Date(`${date}T00:00:00Z`).getUTCDay();
 }
 
+/** Every sign-up starts on a Sunday, so any other day is a misprint or a misread. */
+export const notSunday = (date: string) => ({
+  severity: 'error' as const, where: 'effective date', message: `${date} is a ${WEEKDAYS[weekdayOf(date)]}, but a sign-up starts on a Sunday`,
+});
+
 const DAYS_OFF: Record<string, number[]> = {
   SS: [6, 0], SM: [0, 1], MT: [1, 2], TW: [2, 3], WT: [3, 4], TF: [4, 5], FS: [5, 6],
 };

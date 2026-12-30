@@ -4,10 +4,10 @@ import { migrate } from '../import/db.ts';
 import { effectiveDateOf, loadExtracted } from '../import/load.ts';
 import type { Extracted } from '../import/types.ts';
 import { requireCoordinator } from './auth.ts';
-import { ApiError, readJson, type Handler } from './http.ts';
+import { ApiError, isIsoDate, readJson, type Handler } from './http.ts';
 import { withDb } from './pool.ts';
 import { checkScan } from './scan-input.ts';
-import type { LoadedFile, NameMatch, ReviewIssue } from './types.ts';
+import type { LoadedFile, NameMatch, ReviewIssue, Signup } from './types.ts';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -42,12 +42,30 @@ export const confirmScan: Handler = async (request) => {
 export const status: Handler = async (request) => {
   requireCoordinator(request);
   return withDb(async (db) => {
-    const ready = (await db.query(`SELECT to_regclass('login_failure') IS NOT NULL AS ready`)).rows[0].ready as boolean;
-    if (!ready) return { ready, files: [] };
+    const ready = (await db.query(`SELECT to_regclass('signup_end') IS NOT NULL AS ready`)).rows[0].ready as boolean;
+    if (!ready) return { ready, files: [], signups: [] };
     const files = await db.query<Omit<LoadedFile, 'confirmedAt'> & { at: Date }>(
       `SELECT DISTINCT ON (kind, effective_date) kind, effective_date::text AS day, confirmed_at AS at
        FROM source_file WHERE confirmed_at IS NOT NULL ORDER BY kind, effective_date DESC, confirmed_at DESC`);
-    return { ready, files: files.rows.map(({ at, ...f }) => ({ ...f, confirmedAt: at.toISOString() })) };
+    const signups = await db.query<Signup & { entered: boolean }>(
+      `SELECT p.start_date::text AS start, p.end_date::text AS "end", EXISTS (SELECT FROM signup_end e WHERE e.start_date = p.start_date AND e.end_date = p.end_date) AS entered
+       FROM (SELECT DISTINCT effective_date AS day FROM source_file WHERE kind IN ('runbook', 'seniority') AND confirmed_at IS NOT NULL) s, signup_on(s.day) p
+       ORDER BY 1 DESC`);
+    return { ready, signups: signups.rows, files: files.rows.map(({ at, ...f }) => ({ ...f, confirmedAt: at.toISOString() })) };
+  });
+};
+
+/** Sets or clears the last day of a sign-up. Without one it lasts until the next sign-up starts. */
+export const setSignupEnd: Handler = async (request) => {
+  requireCoordinator(request);
+  const { start, end } = await readJson(request, 2000);
+  if (!isIsoDate(start) || (end !== null && (!isIsoDate(end) || end < start))) throw new ApiError(400, 'The last day must be a date after the start.');
+  return withDb(async (db) => {
+    const known = await db.query(`SELECT FROM source_file WHERE kind IN ('runbook', 'seniority') AND confirmed_at IS NOT NULL AND effective_date = $1`, [start]);
+    if (!known.rowCount) throw new ApiError(404, 'No sign-up starts on that day.');
+    if (end === null) await db.query('DELETE FROM signup_end WHERE start_date = $1', [start]);
+    else await db.query('INSERT INTO signup_end (start_date, end_date) VALUES ($1, $2) ON CONFLICT (start_date) DO UPDATE SET end_date = excluded.end_date', [start, end]);
+    return { ok: true };
   });
 };
 

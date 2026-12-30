@@ -17,9 +17,10 @@ export function nameFits(typed: string, name: string): boolean {
   return given.size >= Math.min(2, known.length) && [...given].every((w) => known.includes(w));
 }
 
-/** The seniority list in effect, or the first one to come while there is none yet. */
+/** The seniority list in effect. While there is none, the next one to come, or else the last one. */
 const LIST = `coalesce(source_for('seniority', $1), (
-  SELECT id FROM source_file WHERE kind = 'seniority' AND confirmed_at IS NOT NULL ORDER BY effective_date, confirmed_at DESC LIMIT 1))`;
+  SELECT id FROM source_file WHERE kind = 'seniority' AND confirmed_at IS NOT NULL
+  ORDER BY effective_date > $1 DESC, abs(effective_date - $1), confirmed_at DESC LIMIT 1))`;
 
 interface Bid { driver_id: string; name: string; seniority_no: number }
 

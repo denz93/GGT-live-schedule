@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { LoadAnswer } from '../../src/api/admin.ts';
-import type { LoadedFile, NameMatch, ReviewIssue } from '../../src/api/types.ts';
+import type { LoadedFile, NameMatch, ReviewIssue, Signup } from '../../src/api/types.ts';
 import type { Board, Markup } from '../../src/import/types.ts';
 import { link } from './app.tsx';
 import { BoardEditor, MarkupEditor } from './scan-editor.tsx';
 import { request, useData, type Session } from './session.ts';
 import { longDate, moment } from './time.ts';
+
+type LoadedSignup = Signup & { entered: boolean };
 
 const KIND = { runbook: 'Runbook', seniority: 'Seniority list', markup: 'Mark-up', board: 'Hold-down list' };
 
@@ -19,7 +21,7 @@ type Step =
   | { at: 'done'; answer: LoadAnswer };
 
 export function Upload({ session }: { session: Session }) {
-  const status = useData<{ ready: boolean; files: LoadedFile[] }>('status', session.token);
+  const status = useData<{ ready: boolean; files: LoadedFile[]; signups: LoadedSignup[] }>('status', session.token);
   const [step, setStep] = useState<Step>({ at: 'choose' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,6 +81,7 @@ export function Upload({ session }: { session: Session }) {
           </label>
           {step.at === 'reading' && <p role="status">A scan can take up to a minute.</p>}
           <Loaded files={status.data.files} />
+          <Signups session={session} signups={status.data.signups} onChange={status.reload} />
           <Names session={session} />
         </>
       )}
@@ -160,6 +163,51 @@ function Loaded({ files }: { files: LoadedFile[] }) {
         <tbody>{files.slice(0, 30).map((f) => <tr key={f.kind + f.day}><td>{KIND[f.kind]}</td><td>{f.kind === 'markup' ? '' : 'from '}{longDate(f.day)}</td><td>{moment(f.confirmedAt)}</td></tr>)}</tbody>
       </table>
     </div>
+  );
+}
+
+function Signups({ session, signups, onChange }: { session: Session; signups: LoadedSignup[]; onChange: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  if (!signups.length) return null;
+  const save = async (start: string, end: string | null) => {
+    setError(null);
+    try {
+      await request('signup-end', session.token, { start, end });
+      onChange();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <div className="signups">
+      <h2>Shake-ups</h2>
+      <p>A shake-up lasts until the day before the next one starts. Enter a last day only if you know it earlier.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <thead><tr><th>Starts</th><th>Last day</th></tr></thead>
+        <tbody>
+          {signups.map((s) => (
+            <tr key={s.start}>
+              <td>{longDate(s.start)}</td>
+              <td>{s.end && !s.entered ? `${longDate(s.end)}, before the next one` : (
+                <EndDate key={s.end} signup={s} onSave={(end) => save(s.start, end)} />
+              )}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function EndDate({ signup, onSave }: { signup: LoadedSignup; onSave: (end: string | null) => void }) {
+  const [end, setEnd] = useState(signup.end ?? '');
+  return (
+    <>
+      <input type="date" aria-label={`Last day of the shake-up of ${longDate(signup.start)}`} min={signup.start} value={end} onChange={(e) => setEnd(e.target.value)} />
+      {end !== (signup.end ?? '') && <button type="button" className="quiet" onClick={() => onSave(end || null)}>Save</button>}
+      {!signup.end && !end && ' Not known yet'}
+    </>
   );
 }
 
