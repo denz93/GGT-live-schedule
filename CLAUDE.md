@@ -91,7 +91,8 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 Proposed:
 - TypeScript, one parser per file type, with steps: extract, validate, review, load. Netlify Functions do not run Python, and one language lets the same parsers run in the API and on a computer. The `pdftotext` program is not available there, so read text PDFs with a JavaScript library such as `pdfjs-dist`.
 - The same API accepts the other file types too. Only a coordinator can upload, with their own credential, separate from the driver login.
-- After an upload, the coordinator sees what was read next to the scan, fixes mistakes and confirms. Drivers see the new mark-up only after that.
+- After an upload, the coordinator sees what was read next to the scan, fixes mistakes and confirms. Drivers see the new mark-up only after that. Until then the data is only in the coordinator's browser: the API stores neither the PDF nor a draft.
+- Confirming the same PDF with other corrections makes a new version, so a mistake found later can be fixed by uploading the scan again.
 - Loading the same file twice changes nothing.
 - Validation covers run counts, times in order, totals matching the book, and every open run looked up in the runbook. A failed check blocks the load.
 - Core tables: `source_file`, `signup`, `holiday`, `run`, `run_day`, `run_segment`, `driver`, `driver_alias`, `board_status`, `markup_day`, `show_up`, `open_run`.
@@ -109,6 +110,7 @@ Proposed:
 Proposed:
 - Make open runs stand out, with an "open only" filter.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
+- One row per run, sorted by start. The box is drawn to scale, so the whole day fits on a phone without scrolling sideways.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
 - Design for phones first.
@@ -122,13 +124,20 @@ Proposed:
 - This login is also the access gate, so there is no extra question to answer.
 - Use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. It changes each sign-up, so check it against the list in effect. Until 2027-01-10, use the January list, because no earlier one was received.
 - The API checks the login and returns a signed token that expires. Every request for data needs that token. The page alone never decides who gets in.
-- An outsider who knows a driver's name could try all the numbers, since there are only about 157. Limit login attempts and give the same error for a wrong name or number.
+- An outsider who knows a driver's name could try all the numbers, since there are only about 157. Netlify limits tries per visitor, and the API allows 10 wrong tries an hour for one name. The error is the same for a wrong name and a wrong number.
+- A driver login lasts 30 days, a coordinator login 12 hours.
 - Treat everything behind this login as visible to every driver.
 - Coordinator uploads use a separate, strong credential. A driver login can never upload.
 
 ### 4. Personal view (Decided)
 - Preferences stay in the browser's local storage.
 - The driver sees a personal calendar: days off, hold-down, show-up times.
+
+Proposed:
+- For each day the mark-up wins, then the hold-down list in effect, then the bid result.
+- A new sign-up ends the hold-downs of the one before. Until a new list arrives, the bid result counts.
+- When the papers do not say, as for most holidays, show "not known" instead of a guess.
+- A driver's name on a scan counts only after the coordinator matched it to the seniority list, on the upload page.
 
 ### 5. Hosting (Decided)
 - The site is a single page application on GitHub Pages. Use hash routing or a 404 fallback, because Pages serves only static files.
@@ -156,15 +165,15 @@ Sources: [function configuration](https://docs.netlify.com/build/functions/confi
 ### Design
 - Use Netlify Functions in TypeScript, in `netlify/functions/`. Netlify Server is not needed: it is for connections that stay open.
 - Endpoints: driver login, runs for a day, run detail, personal calendar, coordinator login, upload, review and confirm.
-- Upload flow: receive the PDF, read it, save the result as a draft, let the coordinator correct and confirm, then show it to drivers.
+- Upload flow: receive the PDF, read it, send the result back to the coordinator to correct, store it once confirmed, then show it to drivers.
 - Send the scan only to our own function. Do not send it to an outside OCR or AI service without the owner's approval, because it holds names.
-- Store the uploaded PDF privately, or delete it after confirmation. Never at a public address.
+- The uploaded PDF is not stored.
 
 ### Database connection
 - Read `DATABASE_URL` inside the function only, and connect with TLS.
 - Use the provider's pooled connection address if it has one, with a very small pool per function. Give the pool a short idle timeout, and reconnect if a connection has closed.
 - Netlify's outgoing addresses change and fixed ones ([Private Connectivity](https://docs.netlify.com/manage/security/private-connectivity/)) are an Enterprise add-on. The database must therefore accept connections from any address, protected by TLS and a strong password.
-- Use a database user with only the rights the API needs.
+- The coordinator's "Set up" button creates the tables, so the database user must be allowed to create tables. A user with fewer rights works too if the tables are created from a computer.
 
 ### Secrets
 - Set `DATABASE_URL`, the token signing key and the coordinator credential in Netlify's own settings, marked as secret. Values in `netlify.toml` do not reach functions, and that file is public here.
@@ -191,4 +200,11 @@ The site shows all runs, open runs and show-up times, and does not estimate whic
 6. Personal view and calendar.
 7. Publish to GitHub Pages.
 
-Nothing has been built yet. Add build, test and run commands here when they exist.
+Steps 1 to 6 are built. Step 7 needs the owner's Netlify and GitHub settings; the steps are in README.md.
+
+## Working on the code
+
+- `npm run typecheck`, `npm test`, `npm run build`. The database tests need `TEST_DATABASE_URL`, an empty PostgreSQL 18 database. README.md has the rest.
+- `src/import/` reads the files, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site.
+- Change tables with a new file in `db/migrations/`, never by editing one that was applied.
+- The upload function opens files while running that Netlify's bundler does not find: they are listed in `netlify.toml`. After changing `pdfjs-dist` or `tesseract.js`, bundle the functions with `@netlify/zip-it-and-ship-it` and read a scan with the result, because the ordinary tests do not catch a missing file.

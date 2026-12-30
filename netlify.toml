@@ -1,9 +1,10 @@
 # The API only. The site itself is on GitHub Pages, see .github/workflows/pages.yml.
 [build]
-  command = "npm run typecheck"
+  command = "npx tsc"
   publish = "netlify/public"
-  # A production deploy costs credits, so skip it unless something the API uses has changed.
-  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- netlify netlify.toml src db package.json package-lock.json"
+  # A production deploy costs credits, so skip it unless something the API uses has changed. The first deploy, and
+  # deploying the same commit again after changing a secret, always go ahead.
+  ignore = '[ -n "$CACHED_COMMIT_REF" ] && [ "$CACHED_COMMIT_REF" != "$COMMIT_REF" ] && git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- netlify netlify.toml src db package.json package-lock.json || exit 1'
 
 [build.environment]
   NODE_VERSION = "22"

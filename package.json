@@ -27,7 +27,10 @@
   },
   "scripts": {
     "import": "node --env-file-if-exists=.env src/import/cli.ts",
-    "typecheck": "tsc",
+    "api": "node --env-file-if-exists=.env src/api/dev-server.ts",
+    "dev": "vite web",
+    "build": "vite build web",
+    "typecheck": "tsc && tsc -p web",
     "test": "node --test 'test/*.test.ts'"
   }
 }
