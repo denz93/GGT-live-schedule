@@ -89,6 +89,26 @@ test('only drivers on the list get in, and guessing is slowed down', options, as
   assert.equal((await logIn('Sample Bo', 2)).status, 200);
 });
 
+test('the number of the list in effect and of the next one both count', options, async () => {
+  const day = async (offset: number) => (await db.query(`SELECT (current_date - extract(dow FROM current_date)::int + $1::int)::text AS d`, [offset])).rows[0].d as string;
+  const list = async (effectiveDate: string, sha: string, entries: [number, string][]) => loadExtracted(db, {
+    kind: 'seniority', effectiveDate, revisedDate: null, issues: [],
+    entries: entries.map(([seniority, name], i) => ({ seniority, name, seniorityDate: '2001-01-02', bid: 1001 + i, daysOff: null, division: 1, group: 'extra_board' as const })),
+  }, sha.repeat(64), { confirm: true });
+  // Undone at the end, so that the other tests keep their own sign-ups.
+  try {
+    await list(await day(-14), '1', [[31, 'Retired Rae'], [32, 'Sample Bo']]);
+    await list(await day(-7), '2', [[41, 'Gone Gil'], [42, 'Sample Bo']]);
+    await list(await day(14), '3', [[51, 'Fresh Fay'], [52, 'Sample Bo']]);
+    const status = async (name: string, n: number) => (await logIn(name, n)).status;
+    assert.deepEqual([await status('Sample Bo', 42), await status('Sample Bo', 52), await status('Fresh Fay', 51), await status('Gone Gil', 41)], [200, 200, 200, 200]);
+    assert.deepEqual([await status('Sample Bo', 32), await status('Retired Rae', 31), await status('Sample Bo', 2)], [401, 401, 401], 'neither the list before nor the one after next');
+  } finally {
+    await db.query(`DELETE FROM source_file WHERE sha256 IN (repeat('1', 64), repeat('2', 64), repeat('3', 64))`);
+    await db.query('DELETE FROM login_failure');
+  }
+});
+
 test('nothing is shown without a login, and drivers cannot do what a coordinator does', options, async () => {
   const { token } = (await logIn('Sample Bo', 2)).body;
   for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names']) {

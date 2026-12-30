@@ -51,7 +51,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Known: December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
 - PDF with real text; `pdftotext -layout` reads it.
 - Holds the days each run operates, holiday service, and for each run and day type: blocks, routes, trips, places, times, on-duty time, spread, paid hours, and pay at four rate steps.
-- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these as XB work, except when the bid result gives one to a driver (run 199 in January 2027).
+- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these as XB work, except when the bid result gives one to a driver (run 199 in both known sign-ups).
 - Traps:
   - "MONDAY THROUGH FRIDAY EXCEPT HOLIDAY EXCEPT FRIDAY" means Monday to Thursday. Ten of the 11 extra board runs are like this, so Friday has 85 runs.
   - An `x` after a time means after midnight: `1253x` is 12:53 a.m. the next day.
@@ -80,14 +80,14 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Names are written differently from the mark-up (middle names, comma order). Match them through a reviewed alias list, never by a silent guess.
 
 ### Seniority list ("Final Results - Combined List"): changes each sign-up
-- Known: January 2027 sign-up, effective 2027-01-10, revised 2026-12-28. No list received for the December 2026 sign-up.
+- Known: December 2026 sign-up (effective 2026-12-13, "Day 6 Results", revised 2026-11-19) and January 2027 sign-up (effective 2027-01-10, "Final Results", revised 2026-12-28). The owner gave the December file as that sign-up's bid result.
 - PDF with real text; `pdftotext -layout` reads it. Nine pages, two parts:
-  - "Full-Time Seniority List": seniority number, name, seniority date, run number, days off. 157 drivers.
+  - "Full-Time Seniority List": seniority number, name, seniority date, run number, days off. 154 drivers in December, 157 in January.
   - "Numeric List": the same bids ordered by run number, grouped by division into regular runs, group relief (99xx) and extra board.
 - Extra board places use slot numbers in the run column: 10xx is D1, 20xx is D2, 30xx is D3. These are not runs in the runbook, and most have no days off listed.
-- This list tells the site who is on the extra board for a sign-up: 46 drivers in D1, 6 in D2, 2 in D3. The hold-down list then gives their current status.
-- Checked: the two parts agree, and the days off of all 102 regular and group relief rosters match the January runbook.
-- Run 199 is the one exception. A driver bid it as a regular run, but it is missing from the Numeric List, and the runbook marks it "OPERATED BY EXTRA BOARD". The bid result wins, so it is that driver's run, not extra board work.
+- This list tells the site who is on the extra board for a sign-up: 46 drivers in D1, 6 in D2, 2 in D3 in January; 43, 6 and 2 in December. The hold-down list then gives their current status.
+- Checked: the two parts agree, and the days off of all 102 regular and group relief rosters match the runbook, in both sign-ups.
+- Run 199 is the one exception, in both sign-ups. A driver bid it as a regular run, but it is missing from the Numeric List, and the runbook marks it "OPERATED BY EXTRA BOARD". The bid result wins, so it is that driver's run, not extra board work.
 - The seniority date is personal. Do not send it to the browser.
 
 ## What to build
@@ -130,7 +130,7 @@ Proposed:
 
 Proposed:
 - This login is also the access gate, so there is no extra question to answer.
-- Use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. It changes each sign-up, so check it against the list in effect. Until 2027-01-10, use the January list, because no earlier one was received.
+- Use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. Most numbers change with each sign-up, so accept the number from the list in effect or from the next list, if it has been loaded. That also lets in new drivers who are only on the next list.
 - The API checks the login and returns a signed token that expires. Every request for data needs that token. The page alone never decides who gets in.
 - An outsider who knows a driver's name could try all the numbers, since there are only about 157. Netlify limits tries per visitor, and the API allows 10 wrong tries an hour for one name. The error is the same for a wrong name and a wrong number.
 - A driver login lasts 30 days, a coordinator login 12 hours.
