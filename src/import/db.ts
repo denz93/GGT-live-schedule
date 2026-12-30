@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { Client, type ClientBase } from 'pg';
+import { Client, type ClientBase, type ClientConfig } from 'pg';
 
+// Also right on Netlify, where this code is bundled into netlify/functions, which is as deep as src/import.
 const migrations = new URL('../../db/migrations/', import.meta.url);
 
-/** Connects with DATABASE_URL. The address is a secret: it is never printed. */
-export async function connect(env: NodeJS.ProcessEnv = process.env): Promise<Client> {
+/** Connection settings from DATABASE_URL. The address is a secret: it is never printed. */
+export async function connectionConfig(env: NodeJS.ProcessEnv = process.env): Promise<ClientConfig> {
   const raw = env.DATABASE_URL;
   if (!raw) throw new Error('DATABASE_URL is not set. See the README for where to put it.');
   let url: URL;
@@ -20,11 +21,15 @@ export async function connect(env: NodeJS.ProcessEnv = process.env): Promise<Cli
   // Aiven signs its certificates with a private authority, so the client needs that certificate to check the server:
   // as text on a host such as Netlify, or as a file on a computer.
   const ca = env.DATABASE_CA_CERT?.replaceAll('\\n', '\n') ?? (env.DATABASE_CA_FILE ? await readFile(env.DATABASE_CA_FILE, 'utf8') : undefined);
-  const client = new Client({
+  return {
     connectionString: url.href,
     ssl: local ? false : { rejectUnauthorized: true, ...(ca ? { ca } : {}) },
     connectionTimeoutMillis: 15000,
-  });
+  };
+}
+
+export async function connect(env: NodeJS.ProcessEnv = process.env): Promise<Client> {
+  const client = new Client(await connectionConfig(env));
   await client.connect();
   return client;
 }

@@ -1,0 +1,82 @@
+/** What the API sends to the site. Times are minutes after midnight of the service day. */
+
+export interface Run {
+  run: number;
+  start: number;
+  end: number;
+  startDivision: number | null;
+  endDivision: number | null;
+  /** Null for a run that is only on the mark-up. */
+  onDuty: number | null;
+  /** Highest pay rate, as text such as "123.45". Null means none is listed, shown as N/A. */
+  cost: string | null;
+  extraBoard: boolean;
+  open: boolean;
+}
+
+export interface ShowUpRow {
+  division: number;
+  section: number;
+  name: string;
+  status: 'show_up' | 'off' | 'unavailable' | 'blank';
+  code: string | null;
+  start: number | null;
+  end: number | null;
+}
+
+export interface Day {
+  date: string;
+  holiday: string | null;
+  /** Null when no runbook covers the day, or its service is not known. */
+  service: 'weekday' | 'saturday' | 'sunday' | null;
+  /** First day of the sign-up in effect. */
+  signup: string | null;
+  /** When the mark-up of this day was confirmed; null when there is none. */
+  markupConfirmedAt: string | null;
+  runs: Run[];
+  showUps: ShowUpRow[];
+}
+
+export interface Segment {
+  kind: 'report' | 'sign_on' | 'turn_in' | 'trip' | 'deadhead' | 'car' | 'ride' | 'das';
+  block: string | null;
+  route: string | null;
+  trip: string | null;
+  places: { code: string; name: string | null; relief: boolean }[];
+  leave: number;
+  arrive: number;
+}
+
+export interface RunDetail extends Run {
+  date: string;
+  /** Null when the run is only on the mark-up. */
+  book: { start: number; end: number; driving: number; paid: number; segments: Segment[] } | null;
+}
+
+export type PlanKind = 'show_up' | 'run' | 'off' | 'unavailable' | 'board' | 'unknown';
+
+export interface PlanDay {
+  date: string;
+  holiday: string | null;
+  /** `board` means on the extra board with nothing assigned yet. */
+  kind: PlanKind;
+  /** Which paper it comes from. */
+  source: 'markup' | 'board' | 'bid' | null;
+  run: number | null;
+  start: number | null;
+  end: number | null;
+  code: string | null;
+}
+
+export interface Plan {
+  name: string;
+  /** False while the hold-down list or mark-up has a name that is probably this driver, but nobody has confirmed it. */
+  nameConfirmed: boolean;
+  days: PlanDay[];
+}
+
+export interface ReviewIssue { where: string; message: string; severity: 'error' | 'review' }
+
+export interface LoadedFile { kind: 'runbook' | 'seniority' | 'markup' | 'board'; day: string; confirmedAt: string }
+
+export interface NameMatch { key: string; printed: string; suggestedId: string | null }
