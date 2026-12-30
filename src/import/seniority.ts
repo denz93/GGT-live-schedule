@@ -1,6 +1,6 @@
 import type { TextLine } from './pdf-text.ts';
 import type { Issue, SeniorityEntry, SeniorityList } from './types.ts';
-import { parseDate, parseDaysOff } from './values.ts';
+import { notSunday, parseDate, parseDaysOff, weekdayOf } from './values.ts';
 
 export function isSeniorityList(pages: TextLine[][]): boolean {
   return pages.some((p) => p.some((l) => /SENIORITY\s*LIST|^Numeric List$/.test(l.text)));
@@ -21,6 +21,7 @@ export function parseSeniorityList(pages: TextLine[][]): SeniorityList {
   const all = pages.flat().map((l) => l.text).join('\n');
   const effectiveDate = parseDate(/Signup Effective: (.+)/.exec(all)?.[1] ?? '');
   if (!effectiveDate) throw new Error('Could not read the effective date from the seniority list.');
+  if (weekdayOf(effectiveDate) !== 0) issues.push(notSunday(effectiveDate));
   const revisedDate = parseDate(/Revised: (\S+)/.exec(all)?.[1] ?? '');
 
   const entries: SeniorityEntry[] = [];

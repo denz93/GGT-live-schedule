@@ -39,10 +39,35 @@ npm run import -- confirm 4     # make draft 4 visible
 
 Tables are in `db/migrations`. Each import is a new version and nothing is overwritten. `runs_on(date)` returns the runs of a day, using the sign-up in effect, its holiday table, the bid result and the confirmed mark-up. Times are minutes after midnight, so 1493 is 12:53 a.m. the next day.
 
+## The site and its API
+
+- `web/` is the site, a single page application for GitHub Pages.
+- `src/api/` is the API, and `netlify/functions/` makes it available on Netlify.
+
+To run both on your computer, fill in `.env`, then start these in two terminals and open http://localhost:5173:
+
+```sh
+npm run api
+npm run dev
+```
+
+### Put it online
+
+1. On Netlify, add a project from this repository. `netlify.toml` has the build settings.
+2. In the project's environment variables, set these for the **production** context only, and mark them as secret:
+   - `DATABASE_URL`: the address of the database
+   - `DATABASE_CA_CERT`: the text of the database provider's CA certificate
+   - `TOKEN_SECRET`: random text of at least 32 characters
+   - `COORDINATOR_PASSWORD`: at least 16 characters, for the person who uploads files
+3. Deploy again, because new values only count from the next deploy.
+4. On GitHub, under Settings > Pages, choose **GitHub Actions** as the source. Under Settings > Secrets and variables > Actions > Variables, add `API_URL` with the address of the Netlify project, such as `https://example.netlify.app`.
+5. Under Actions, run **Publish site**. After that it runs by itself when the site changes.
+6. Open the site, choose **Coordinator login**, and on the Upload page set up the database. Then upload the runbook, the seniority list, the hold-down list and the mark-up. Loading files from a computer, as above, is not needed then.
+
 ## Tests
 
 ```sh
 npm run typecheck
 npm test                                                   # skips the database tests
-TEST_DATABASE_URL=postgres://localhost/empty_db npm test   # needs an empty PostgreSQL 18 database
+TEST_DATABASE_URL=postgres://localhost/empty_db npm test   # needs an empty PostgreSQL 18 database, new for each run
 ```

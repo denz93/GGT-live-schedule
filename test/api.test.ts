@@ -1,0 +1,228 @@
+// Runs only when TEST_DATABASE_URL is set. Uses a schema of its own, removed at the end. All data is invented.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import type { Client } from 'pg';
+import { serve } from '../src/api/http.ts';
+import { coordinatorLogin, driverLogin } from '../src/api/login.ts';
+import { closePool } from '../src/api/pool.ts';
+import { mainRoutes } from '../src/api/routes.ts';
+import type { Day, Plan, RunDetail } from '../src/api/types.ts';
+import { upload } from '../src/api/upload.ts';
+import { connect } from '../src/import/db.ts';
+import { loadExtracted } from '../src/import/load.ts';
+import type { RunDay } from '../src/import/types.ts';
+
+const url = process.env.TEST_DATABASE_URL;
+const options = { skip: url ? false : 'TEST_DATABASE_URL is not set' };
+const SCHEMA = 'api_test';
+const PASSWORD = 'an-invented-password';
+let db: Client;
+
+const routes = { ...mainRoutes, 'POST /api/login': driverLogin, 'POST /api/coordinator/login': coordinatorLogin, 'POST /api/upload': upload };
+async function call<T = Record<string, any>>(method: string, path: string, more: { token?: string; body?: unknown; origin?: string } = {}) {
+  const response = await serve(new Request(`http://api.test/api/${path}`, {
+    method,
+    headers: { ...(more.token ? { authorization: `Bearer ${more.token}` } : {}), ...(more.origin ? { origin: more.origin } : {}) },
+    ...(more.body === undefined ? {} : { body: typeof more.body === 'string' ? more.body : JSON.stringify(more.body) }),
+  }), routes);
+  return { status: response.status, headers: response.headers, body: (response.status === 204 ? null : await response.json()) as T };
+}
+const logIn = (name: string, seniority: number) => call('POST', 'login', { body: { name, seniority } });
+const coordinator = async () => (await call('POST', 'coordinator/login', { body: { password: PASSWORD } })).body.token as string;
+
+const run = (no: number, dayType: RunDay['dayType'], more: Partial<RunDay> = {}): RunDay => ({
+  run: no, dayType, weekdays: dayType === 'weekday' ? [1, 2, 3, 4, 5] : [dayType === 'sunday' ? 0 : 6], operatedByExtraBoard: false,
+  start: 300, end: 800, startPlace: 'D1', endPlace: 'D1', startDivision: 1, endDivision: 1, onDuty: 480, spread: 500, spreadExtra: 20,
+  driving: 400, paid: 480, payRates: ['10.00', '20.00', '30.00', '40.50'],
+  segments: [{ kind: 'trip', block: '1001', route: '101', trip: '01001', places: ['D1', '(Aaa)'], leave: 300, arrive: 400 }], ...more,
+});
+
+before(async () => {
+  if (!url) return;
+  db = await connect({ DATABASE_URL: url });
+  await db.query(`CREATE SCHEMA ${SCHEMA}`);
+  await db.query(`SET search_path = ${SCHEMA}`);
+  const own = new URL(url);
+  own.searchParams.set('options', `-c search_path=${SCHEMA}`);
+  Object.assign(process.env, { DATABASE_URL: own.href, TOKEN_SECRET: 'invented-secret-'.repeat(3), COORDINATOR_PASSWORD: PASSWORD, ALLOWED_ORIGINS: 'https://site.test' });
+});
+after(async () => {
+  await closePool();
+  await db?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+  await db?.end();
+});
+
+test('a new database is set up by the coordinator', options, async () => {
+  const token = await coordinator();
+  assert.deepEqual((await call('GET', 'status', { token })).body, { ready: false, files: [], signups: [] });
+  const early = await logIn('Sample Bo', 2);
+  assert.equal(early.status, 503);
+  assert.match(early.body.error, /not set up/);
+  assert.equal((await call('POST', 'setup', { token })).body.applied.length, 3);
+  assert.equal((await call('POST', 'setup', { token })).body.applied.length, 0);
+
+  await loadExtracted(db, {
+    kind: 'runbook', bookCode: 'TEST', effectiveDate: '2020-01-05', printed: null, issues: [], holidays: [],
+    places: [{ code: 'Aaa', name: 'A Street' }], rosters: [{ roster: 7, division: 1, groupRelief: false, week: [null, 7, 7, 7, 7, 7, null], holidays: [] }],
+    runDays: [run(7, 'weekday'), run(8, 'weekday', { start: 900, end: 1500, startDivision: 2 }), run(51, 'weekday', { operatedByExtraBoard: true, payRates: null })],
+  }, 'a'.repeat(64), { confirm: true });
+  await loadExtracted(db, {
+    kind: 'seniority', effectiveDate: '2099-01-04', revisedDate: null, issues: [], entries: [
+      { seniority: 1, name: 'Example Ann Marie', seniorityDate: '2001-01-02', bid: 7, daysOff: 'SS', division: 1, group: 'regular' },
+      { seniority: 2, name: 'Sample Bo', seniorityDate: '2002-01-02', bid: 1001, daysOff: null, division: 1, group: 'extra_board' },
+    ],
+  }, 'b'.repeat(64), { confirm: true });
+});
+
+test('only drivers on the list get in, and guessing is slowed down', options, async () => {
+  const good = await logIn('bo sample', 2);
+  assert.equal(good.status, 200, 'the first list to come counts while there is none yet');
+  assert.equal(good.body.driver.name, 'Sample Bo');
+  assert.ok(!JSON.stringify(good.body).includes('2002'), 'the seniority date is personal');
+
+  const wrong = await logIn('Example Ann', 2);
+  const nobody = await logIn('Nobody Here', 2);
+  assert.deepEqual([wrong.status, nobody.status], [401, 401]);
+  assert.equal(wrong.body.error, nobody.body.error);
+  for (let i = 0; i < 9; i++) await logIn(i % 2 ? 'Ann Marie Example' : 'Example Marie', 50 + i);
+  assert.equal((await logIn('Example Ann', 1)).status, 429, 'other spellings of one name count together');
+  assert.equal((await logIn('Sample Bo', 2)).status, 200);
+});
+
+test('the number of the list in effect and of the next one both count', options, async () => {
+  const day = async (offset: number) => (await db.query(`SELECT (current_date - extract(dow FROM current_date)::int + $1::int)::text AS d`, [offset])).rows[0].d as string;
+  const list = async (effectiveDate: string, sha: string, entries: [number, string][]) => loadExtracted(db, {
+    kind: 'seniority', effectiveDate, revisedDate: null, issues: [],
+    entries: entries.map(([seniority, name], i) => ({ seniority, name, seniorityDate: '2001-01-02', bid: 1001 + i, daysOff: null, division: 1, group: 'extra_board' as const })),
+  }, sha.repeat(64), { confirm: true });
+  // Undone at the end, so that the other tests keep their own sign-ups.
+  try {
+    await list(await day(-14), '1', [[31, 'Retired Rae'], [32, 'Sample Bo']]);
+    await list(await day(-7), '2', [[41, 'Gone Gil'], [42, 'Sample Bo']]);
+    await list(await day(14), '3', [[51, 'Fresh Fay'], [52, 'Sample Bo']]);
+    const status = async (name: string, n: number) => (await logIn(name, n)).status;
+    assert.deepEqual([await status('Sample Bo', 42), await status('Sample Bo', 52), await status('Fresh Fay', 51), await status('Gone Gil', 41)], [200, 200, 200, 200]);
+    assert.deepEqual([await status('Sample Bo', 32), await status('Retired Rae', 31), await status('Sample Bo', 2)], [401, 401, 401], 'neither the list before nor the one after next');
+  } finally {
+    await db.query(`DELETE FROM source_file WHERE sha256 IN (repeat('1', 64), repeat('2', 64), repeat('3', 64))`);
+    await db.query('DELETE FROM login_failure');
+  }
+});
+
+test('nothing is shown without a login, and drivers cannot do what a coordinator does', options, async () => {
+  const { token } = (await logIn('Sample Bo', 2)).body;
+  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names']) {
+    assert.equal((await call('GET', path)).status, 401, path);
+    assert.equal((await call('GET', path, { token: `${token}x` })).status, 401, path);
+  }
+  const [body, signature] = token.split('.');
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url').toString()), role: 'coordinator' })).toString('base64url');
+  assert.equal((await call('GET', 'status', { token: `${forged}.${signature}` })).status, 401);
+  for (const [method, path] of [['GET', 'status'], ['GET', 'names'], ['POST', 'names'], ['POST', 'setup'], ['POST', 'signup-end'], ['POST', 'scan'], ['POST', 'upload']] as const) {
+    assert.equal((await call(method, path, { token, ...(method === 'POST' ? { body: {} } : {}) })).status, 403, path);
+  }
+  assert.equal((await call('POST', 'coordinator/login', { body: { password: 'wrong' } })).status, 401);
+});
+
+test('answers carry the CORS headers for the site only', options, async () => {
+  const site = await call('GET', 'day', { origin: 'https://site.test' });
+  assert.equal(site.status, 401);
+  assert.equal(site.headers.get('access-control-allow-origin'), 'https://site.test');
+  assert.equal((await call('GET', 'day', { origin: 'https://other.test' })).headers.get('access-control-allow-origin'), null);
+  assert.equal((await call('OPTIONS', 'day', { origin: 'https://site.test' })).status, 204);
+});
+
+test('a corrected mark-up shows up for drivers, and can be corrected again', options, async () => {
+  const token = await coordinator();
+  const driver = (await logIn('Sample Bo', 2)).body.token as string;
+  const day = async () => (await call<Day>('GET', 'day?date=2027-02-01', { token: driver })).body;
+  const before = await day();
+  assert.deepEqual([before.markupConfirmedAt, before.runs.map((r) => [r.run, r.cost, r.open])], [null, [[7, '40.50', false], [51, null, false], [8, '40.50', false]]]);
+
+  const markup = {
+    kind: 'markup', serviceDate: '2027-02-01',
+    showUps: [{ division: 1, section: 1, name: 'Sample Bo', status: 'show_up', code: 'D1WP1', start: 315, end: 1055, secret: 'x' }, { division: 2, section: 1, name: 'Sample, Bo Q', status: 'off' }],
+    openRuns: [{ run: 7, fromDivision: 1, toDivision: 1, start: 310, end: 800 }, { run: 900, fromDivision: 2, toDivision: 2, start: 600, end: 900 }],
+  };
+  const send = (data: unknown) => call('POST', 'scan', { token, body: { sha256: 'c'.repeat(64), data } });
+  const broken = await send({ ...markup, openRuns: [{ ...markup.openRuns[0], end: 100 }] });
+  assert.equal(broken.status, 422);
+  assert.match(broken.body.error, /Open run 7/);
+
+  const first = await send(markup);
+  assert.equal(first.body.created, true);
+  assert.equal((await send(markup)).body.created, false);
+  let shown = await day();
+  assert.ok(shown.markupConfirmedAt);
+  assert.deepEqual(shown.runs.filter((r) => r.open).map((r) => [r.run, r.start, r.onDuty, r.cost]), [[7, 310, 480, '40.50'], [900, 600, null, null]]);
+  assert.deepEqual(shown.showUps.map((s) => [s.name, s.status, s.start]), [['Sample Bo', 'show_up', 315], ['Sample, Bo Q', 'off', null]]);
+
+  await send({ ...markup, openRuns: [] });
+  assert.equal((await day()).runs.filter((r) => r.open).length, 0);
+  await send(markup);
+  shown = await day();
+  assert.equal(shown.runs.filter((r) => r.open).length, 2, 'going back to an earlier version works');
+
+  const detail = (await call<RunDetail>('GET', 'run?date=2027-02-01&run=7', { token: driver })).body;
+  assert.deepEqual(detail.book?.segments[0]?.places, [{ code: 'D1', name: null, relief: false }, { code: 'Aaa', name: 'A Street', relief: true }]);
+  assert.equal((await call<RunDetail>('GET', 'run?date=2027-02-01&run=900', { token: driver })).body.book, null);
+  assert.equal((await call('GET', 'run?date=2027-02-01&run=12', { token: driver })).status, 404);
+});
+
+test('a hold-down list fills the personal calendar once the name is matched', options, async () => {
+  const token = await coordinator();
+  const entry = { nightBoard: false, position: 1, until: null, untilFurtherNotice: true, otherDivision: null };
+  const sent = await call('POST', 'scan', { token, body: { sha256: 'd'.repeat(64), data: { kind: 'board', listDate: '2027-02-01', entries: [
+    { ...entry, division: 1, name: 'Sample, Bo Quincy', daysOff: null, status: 'other_division', otherDivision: 2, holdDownRun: null },
+    { ...entry, division: 2, name: 'Sample, Bo Quincy', daysOff: 'WT', status: 'hold_down', holdDownRun: 8 },
+  ] } } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+
+  const driver = (await logIn('Sample Bo', 2)).body.token as string;
+  const plan = async () => (await call<Plan>('GET', 'plan?from=2027-01-31&to=2027-02-05', { token: driver })).body;
+  const early = await plan();
+  assert.equal(early.nameConfirmed, false);
+  assert.deepEqual(early.days.map((d) => d.kind), ['unknown', 'show_up', 'unknown', 'unknown', 'unknown', 'unknown']);
+
+  const names = (await call('GET', 'names', { token })).body;
+  const waiting = names.waiting.find((n: { printed: string }) => n.printed === 'Sample, Bo Quincy');
+  assert.equal(names.drivers.find((d: { id: string }) => d.id === waiting.suggestedId).name, 'Sample Bo');
+  for (const n of names.waiting) assert.equal((await call('POST', 'names', { token, body: { key: n.key, printed: n.printed, driverId: waiting.suggestedId } })).status, 200);
+
+  const late = await plan();
+  assert.equal(late.nameConfirmed, true);
+  assert.deepEqual(late.days.map((d) => [d.kind, d.run]), [['unknown', null], ['show_up', null], ['run', 8], ['off', null], ['off', null], ['run', 8]]);
+  assert.equal((await call('GET', 'plan?from=2027-01-01&to=2028-02-05', { token: driver })).status, 400);
+});
+
+test('a last day entered by the coordinator ends a sign-up early', options, async () => {
+  const token = await coordinator();
+  const at = async (date: string) => (await call<Day>('GET', `day?date=${date}`, { token })).body;
+  const end = (start: string, last: string | null) => call('POST', 'signup-end', { token, body: { start, end: last } });
+  assert.deepEqual((await at('2027-02-02')).signup, { start: '2020-01-05', end: '2099-01-03' }, 'the next one decides');
+  assert.equal((await at('2099-01-05')).runs.length, 0, 'the old book does not run on when only the new seniority list is here');
+
+  assert.equal((await end('2020-01-05', '2027-02-02')).status, 200);
+  assert.deepEqual((await call('GET', 'status', { token })).body.signups, [{ start: '2099-01-04', end: null, entered: false }, { start: '2020-01-05', end: '2027-02-02', entered: true }]);
+  assert.equal((await at('2027-02-02')).runs.length, 3);
+  assert.deepEqual([(await at('2027-02-03')).signup, (await at('2027-02-03')).runs], [null, []]);
+  const late = await call('POST', 'scan', { token, body: { sha256: 'e'.repeat(64), data: { kind: 'markup', serviceDate: '2027-02-03', showUps: [], openRuns: [] } } });
+  assert.equal(late.status, 422);
+  assert.match(late.body.error, /No shake-up covers 2027-02-03/);
+  assert.equal((await end('2020-01-05', '2027-01-31')).status, 200);
+  const cut = await at('2027-02-01');
+  assert.deepEqual([cut.markupConfirmedAt, cut.runs, cut.showUps], [null, [], []], 'a mark-up does not count outside a shake-up');
+  assert.deepEqual((await call('GET', 'status', { token })).body.files.filter((f: { kind: string }) => f.kind === 'markup').map((f: { signup: string | null }) => f.signup), [null]);
+  assert.equal((await logIn('Sample Bo', 2)).status, 200, 'drivers can still log in between two sign-ups');
+
+  assert.equal((await end('2020-01-05', null)).status, 200);
+  assert.equal((await at('2027-02-03')).runs.length, 3);
+  assert.equal((await end('2020-01-05', '2020-01-04')).status, 400);
+  assert.equal((await end('2020-01-12', '2020-02-04')).status, 404);
+});
+
+test('uploads that are not a readable PDF are refused', options, async () => {
+  const token = await coordinator();
+  assert.equal((await call('POST', 'upload', { token, body: 'hello' })).status, 415);
+  assert.equal((await call('POST', 'upload', { token, body: '%PDF-1.4 but nothing else' })).status, 422);
+});
