@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { pemLines } from '../src/import/db.ts';
 import { divisionOf, nameKey, parseDate, parseDayMonth, parseDaysOff, parseDuration, parseMoney, parseTime } from '../src/import/values.ts';
 
 test('times', () => {
@@ -43,4 +44,12 @@ test('name keys ignore what a scan cannot show', () => {
   assert.equal(nameKey('Illa, Ann'), nameKey('llla Ann'));
   assert.equal(nameKey('Peña José'), nameKey('Pena Jose'));
   assert.notEqual(nameKey('Dana Fox'), nameKey('Dana Cox'));
+});
+
+test('a certificate survives being pasted into one line', () => {
+  const body = 'A'.repeat(64) + '\n' + 'B'.repeat(64) + '\n' + 'C'.repeat(10);
+  const pem = `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`;
+  for (const text of [pem, pem.replaceAll('\n', ' '), pem.replaceAll('\n', '\\n'), pem.replaceAll('\n', ''), `"${pem}"`, pem.replaceAll('\n', '\r\n')]) assert.equal(pemLines(text), pem);
+  assert.equal(pemLines(pem + pem), pem + pem);
+  assert.throws(() => pemLines('AAAA'), /BEGIN and END/);
 });

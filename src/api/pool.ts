@@ -12,12 +12,13 @@ let lastUsed = 0;
 export async function withDb<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
   if (pool && Date.now() - lastUsed > STALE_MS && pool.idleCount === pool.totalCount) await closePool();
   if (!pool) {
-    pool = new pg.Pool({ ...(await connectionConfig()), max: 2, idleTimeoutMillis: 10_000, allowExitOnIdle: true });
+    const config = await connectionConfig().catch((error: Error) => { throw unreachable(error); });
+    pool = new pg.Pool({ ...config, max: 2, idleTimeoutMillis: 10_000, allowExitOnIdle: true });
     // A connection that breaks while idle must not end the process.
     pool.on('error', () => {});
   }
   lastUsed = Date.now();
-  const db = await pool.connect();
+  const db = await pool.connect().catch((error: Error) => { throw unreachable(error); });
   let broken = true;
   try {
     const result = await work(db);
@@ -31,6 +32,17 @@ export async function withDb<T>(work: (db: PoolClient) => Promise<T>): Promise<T
     lastUsed = Date.now();
     db.release(broken);
   }
+}
+
+/**
+ * Says why there is no connection, for whoever sets the server up. Only a code, such as 28P01 for a wrong password, or
+ * the text of our own checks: other messages can hold the address or the user of the database.
+ */
+function unreachable(error: Error): ApiError {
+  const code = (error as { code?: unknown }).code;
+  const reason = typeof code === 'string' ? code : /^DATABASE_(URL|CA_CERT) is /.test(error.message) ? error.message : error.name;
+  console.error('No database connection', reason);
+  return new ApiError(503, `The server cannot reach the database. Reason: ${reason}`);
 }
 
 export async function closePool(): Promise<void> {
