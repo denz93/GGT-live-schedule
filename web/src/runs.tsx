@@ -4,7 +4,7 @@ import { link } from './app.tsx';
 import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
 import { keepSaved, readSaved } from './offline.ts';
 import { RunSheet } from './run-sheet.tsx';
-import { arrange, savedDay } from './schedule.ts';
+import { savedDay } from './schedule.ts';
 import { useData, usePreference, type Session } from './session.ts';
 import { clock, cost, daysBetween, duration, longDate, moment, shortClock, signupText, useNow } from './time.ts';
 
@@ -43,7 +43,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
           <button type="button" className="quiet" onClick={() => { setSearch(''); setOnly(null); setDivisions([]); }}>Show all runs</button>
         </p>
       )}
-      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} search={search} /> : <div className="fill" />}
+      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} /> : <div className="fill" />}
       <Controls view="runs" date={date}>
         <div className="filters">
           <DivisionPicker chosen={divisions} onChange={setDivisions} label="Divisions where the run starts" />
@@ -86,7 +86,7 @@ const BOX = 38;
 const TICK = 15;
 const rem = (minutes: number) => `${minutes * MINUTE}rem`;
 
-function Timeline({ all, runs, date, selected, search }: { all: Run[]; runs: Run[]; date: string; selected: number | null; search: string }) {
+function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date: string; selected: number | null }) {
   const now = useNow();
   // A run stays on the day it started, so just after midnight yesterday's late runs still have the line.
   const minute = daysBetween(date, now.date) * 1440 + now.seconds / 60;
@@ -96,31 +96,60 @@ function Timeline({ all, runs, date, selected, search }: { all: Run[]; runs: Run
   const to = Math.ceil((Math.max(...all.map((r) => r.start), live ? minute : 0) + BOX) / TICK) * TICK;
   const ticks = Array.from({ length: (to - from) / TICK }, (_, i) => from + i * TICK);
 
-  const placed = useMemo(() => arrange(runs, BOX), [runs]);
-  const rows = Math.max(...placed.map((p) => p.row)) + 1;
-
   const scroller = useRef<HTMLElement>(null);
-  const pixels = () => MINUTE * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const list = useRef<HTMLOListElement>(null);
+  const settled = useRef({ timer: 0, top: 0 });
+
+  /** What is on the screen: the first and last minute, and the first row that shows fully. */
+  const view = () => {
+    const { scrollLeft, scrollTop, clientWidth } = scroller.current!;
+    const pixels = MINUTE * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const rowHeight = (list.current!.firstElementChild as HTMLElement).offsetHeight;
+    return { pixels, rowHeight, left: from + scrollLeft / pixels, right: from + (scrollLeft + clientWidth) / pixels, row: Math.min(Math.round(scrollTop / rowHeight), runs.length - 1) };
+  };
+  /** A box outside the view waits at the edge of its row. Mark it, because there it is not at its place on the scale. */
+  const mark = () => {
+    const { left, right, pixels } = view();
+    const rows = [...list.current!.children] as HTMLElement[];
+    const widths = rows.map((row) => (row.lastElementChild as HTMLElement).offsetWidth / pixels);
+    runs.forEach((r, i) => {
+      rows[i]!.dataset.off = r.start < left ? 'left' : r.start + widths[i]! > right ? 'right' : '';
+    });
+  };
+  /** Moves the scale sideways to the runs in view, unless the first of them already has its place in the left half. */
+  const follow = (behavior: ScrollBehavior) => {
+    const { left, right, row, pixels } = view();
+    const { start } = runs[row]!;
+    if (start < left || start > (left + right) / 2) scroller.current!.scrollTo({ left: (start - from) * pixels - 8, behavior });
+  };
+  const onScroll = () => {
+    mark();
+    clearTimeout(settled.current.timer);
+    settled.current.timer = window.setTimeout(() => {
+      const top = scroller.current?.scrollTop;
+      // Somebody who only moves sideways wants to look there.
+      if (top === undefined || top === settled.current.top) return;
+      settled.current.top = top;
+      follow(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+    }, 120);
+  };
+
   useLayoutEffect(() => {
-    // Once, on opening the day: go to the run asked for, or to the present time.
-    const goal = all.find((r) => r.run === selected)?.start ?? (live ? minute : from);
-    scroller.current!.scrollLeft = (goal - from) * pixels() - scroller.current!.clientWidth / 4;
+    // Once, on opening the day: go to the run asked for, or to the runs that start about now.
+    const wanted = runs.findIndex((r) => (runs.some((x) => x.run === selected) ? r.run === selected : live && r.start >= minute));
+    if (wanted > 0) scroller.current!.scrollTop = (wanted - 1) * view().rowHeight;
+    return () => clearTimeout(settled.current.timer);
   }, []);
   useLayoutEffect(() => {
-    // A filter can leave nothing in view. Then go to the nearest run that is left, or to the one whose number was typed.
-    const { scrollLeft, clientWidth } = scroller.current!;
-    const left = from + scrollLeft / pixels();
-    const right = left + clientWidth / pixels();
-    const typed = runs.filter((r) => String(r.run) === search);
-    const wanted = typed.length ? typed : runs;
-    if (wanted.some((r) => r.start + BOX > left && r.start < right)) return;
-    const distance = (r: Run) => Math.min(Math.abs(r.start - left), Math.abs(r.start - right));
-    const nearest = wanted.reduce((a, b) => (distance(b) < distance(a) ? b : a));
-    scroller.current!.scrollLeft = (nearest.start - from) * pixels() - clientWidth / 4;
-  }, [runs, search]);
+    follow('instant');
+    settled.current.top = scroller.current!.scrollTop;
+    mark();
+    addEventListener('resize', mark);
+    return () => removeEventListener('resize', mark);
+  }, [runs]);
 
   return (
-    <section ref={scroller} className="timeline" tabIndex={0} aria-label={`Runs on ${longDate(date)} by start time`}>
+    <section ref={scroller} className="timeline" tabIndex={0} onScroll={onScroll} aria-label={`Runs on ${longDate(date)} by start time`}>
       <div className="scale" style={{ width: rem(to - from) }}>
         <div className="axis" aria-hidden="true">
           {ticks.map((t) => <span key={t} className={t % 60 ? '' : 'full'} style={{ left: rem(t - from) }}>{t % 60 ? shortClock(t).slice(0, -1) : shortClock(t).replace(':00', '')}</span>)}
@@ -128,9 +157,10 @@ function Timeline({ all, runs, date, selected, search }: { all: Run[]; runs: Run
         </div>
         {ticks.slice(1).map((t) => <i key={t} className={t % 60 ? 'tick' : 'tick full'} style={{ left: rem(t - from) }} />)}
         {live && <div className="now" style={{ left: rem(minute - from) }} aria-hidden="true" />}
-        <ol style={{ height: `${rows * 3.1}rem` }}>
-          {placed.map(({ run: r, row }) => (
-            <li key={r.run} style={{ left: rem(r.start - from), top: `${row * 3.1}rem` }}>
+        <ol ref={list}>
+          {runs.map((r) => (
+            <li key={r.run}>
+              <i style={{ width: rem(r.start - from) }} />
               <a className={`run${r.open ? ' open' : r.extraBoard ? ' xb' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
                 <span className="line"><b>{r.run}</b>{r.open && <em>Open</em>}{r.extraBoard && <em>XB</em>}<span>{cost(r.cost)}</span></span>
                 <span className="line"><span><strong>{shortClock(r.start)}</strong>–{shortClock(r.end)}</span><span>{r.onDuty === null ? 'hours N/A' : duration(r.onDuty)}</span></span>
