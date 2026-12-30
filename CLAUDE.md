@@ -1,0 +1,194 @@
+# GGT Extra Board Schedule
+
+This file is the master source of truth for the project. When the owner decides something new, update this file in the same change. If code and this file disagree, stop and ask.
+
+Labels: **Decided** comes from the owner. **Proposed** is a default that stands until the owner changes it. **Open** needs an answer before the work that depends on it.
+
+## Purpose (Decided)
+
+A website for Golden Gate Transit extra board (XB) drivers, the backup drivers. It shows which runs exist, which are open, and each driver's show-up time and days off, so that a driver can plan one step ahead before the dispatcher assigns the work.
+
+Today XB drivers get this by reading several PDFs every day. The site replaces that reading. It shows the planned schedule and assignments, not live bus positions.
+
+## Rules that always apply
+
+- **This repository is public.** Never commit source PDFs, data extracted from them, driver names, pay amounts, leave details, database credentials, or login credentials. This covers fixtures, screenshots, commit messages, issues and pull requests. Use invented data in tests.
+- Never put the PostgreSQL URI in browser code or in the built site. Read it from the `DATABASE_URL` environment variable.
+- Leave reasons in the source files are private. Store and show only "unavailable" and the return date.
+- All times are Pacific (`America/Los_Angeles`), whatever the visitor's device says.
+- Never show a value the parser was unsure about as if it were certain. Flag it for review.
+
+## Words used here
+
+| Term | Meaning |
+| --- | --- |
+| Run (or duty) | One driver's work for one day. The runbook says "Run", the mark-up says "Duty"; same number. |
+| Block | One bus's work for the day. A run can use several blocks. In the UI, call the drawn shape a "run box" to avoid confusion. |
+| Sign-up (shake-up) | The period one runbook covers. |
+| Mark-up | The daily sheet with XB show-up times and open runs. |
+| Hold-down | An XB driver covering one run for a set period. |
+| Show-up | Reporting at a set time to be available, without a run yet. |
+| Group relief | Rosters 99xx: a different run on each day of the week. |
+| Coordinator | A trusted person, the owner for now, who uploads the new files. |
+| Division | D1 San Rafael, D2 Novato, D3 Santa Rosa, D4 San Francisco. |
+| Spread | Time from first report to final sign-off, including unpaid breaks. |
+
+## Source files
+
+**When files disagree, the bid result (seniority list) wins over the runbook (Decided).** The runbook still supplies the times and trips.
+
+Every source changes over time, each on its own cycle. Store each import as a new dated version, never overwrite history, and choose the version by the date being viewed.
+
+### Runbook: changes each sign-up
+- Known: December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
+- PDF with real text; `pdftotext -layout` reads it.
+- Holds the days each run operates, holiday service, and for each run and day type: blocks, routes, trips, places, times, on-duty time, spread, paid hours, and pay at four rate steps.
+- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these as XB work, except when the bid result gives one to a driver (run 199 in January 2027).
+- Traps:
+  - "MONDAY THROUGH FRIDAY EXCEPT HOLIDAY EXCEPT FRIDAY" means Monday to Thursday. Ten of the 11 extra board runs are like this, so Friday has 85 runs.
+  - An `x` after a time means after midnight: `1253x` is 12:53 a.m. the next day.
+  - The place list can wrap onto the next line.
+  - Only the first and last time of each trip is given, not the times between.
+  - Holidays can run Sunday/holiday service or weekday service. Take it from the book's holiday table, not from the calendar.
+
+### Mark-up: changes daily
+- Known sample: Sunday 2026-12-20, printed the evening before.
+- The coordinator provides it every day as a scan (Decided). It is an image with no text, so it needs OCR and a check by a person.
+- Tested: `tesseract.js` read all times, run numbers and codes on the sample correctly, in about 4 seconds for 3 pages. It made small name errors, such as a capital I read as a lowercase l.
+- "Rotation list result", one page per division: driver, show-up time, show-up code, end time, or OFF.
+- "Workdays to Cover": the open runs, with start and end.
+- An open run may be missing from the runbook (9881 in the sample). Show it with the mark-up's times and "no detail available".
+- Checked: the sample's run numbers, start times and end times for all six other open runs match the December runbook.
+- Likely, not confirmed: the show-up order is alphabetical with a rotating starting point, not seniority order.
+
+### Extra board (hold-down) seniority: dated, seems weekly
+- Known sample: 2026-12-27. Scanned image, needs OCR and a check by a person.
+- Tested: `tesseract.js` on the whole page misread many names and lost most of the colored text. Cut the table into cells and raise the contrast first, and expect the coordinator to correct more by hand.
+- One table per division, plus a night board: seniority number, name, days off, and a status or hold-down.
+- Days off are two-letter pairs: SS Sat/Sun, SM Sun/Mon, MT Mon/Tue, TW Tue/Wed, WT Wed/Thu, TF Thu/Fri, FS Fri/Sat. SSH is Sat/Sun and holidays.
+- A hold-down reads as run, days off, until: `<run> SSH TFN` means that run, off Sat/Sun/holidays, until further notice.
+- NOVX and SROX appear to mean the driver is on the Novato or Santa Rosa extra board. Those drivers also appear in that division's table, so do not count them twice.
+- **Its numbers are not the agency seniority numbers.** They are positions on that board, and the same position can be a different driver in another division. Match drivers to the seniority list by name.
+- Names are written differently from the mark-up (middle names, comma order). Match them through a reviewed alias list, never by a silent guess.
+
+### Seniority list ("Final Results - Combined List"): changes each sign-up
+- Known: January 2027 sign-up, effective 2027-01-10, revised 2026-12-28. No list received for the December 2026 sign-up.
+- PDF with real text; `pdftotext -layout` reads it. Nine pages, two parts:
+  - "Full-Time Seniority List": seniority number, name, seniority date, run number, days off. 157 drivers.
+  - "Numeric List": the same bids ordered by run number, grouped by division into regular runs, group relief (99xx) and extra board.
+- Extra board places use slot numbers in the run column: 10xx is D1, 20xx is D2, 30xx is D3. These are not runs in the runbook, and most have no days off listed.
+- This list tells the site who is on the extra board for a sign-up: 46 drivers in D1, 6 in D2, 2 in D3. The hold-down list then gives their current status.
+- Checked: the two parts agree, and the days off of all 102 regular and group relief rosters match the January runbook.
+- Run 199 is the one exception. A driver bid it as a regular run, but it is missing from the Numeric List, and the runbook marks it "OPERATED BY EXTRA BOARD". The bid result wins, so it is that driver's run, not extra board work.
+- The seniority date is personal. Do not send it to the browser.
+
+## What to build
+
+### 1. PDF to database (Decided)
+- A script converts each PDF into PostgreSQL 18 on the owner's cloud service.
+- An upload API lets a coordinator send in the daily mark-up scan. The system then runs the script and stores the result.
+
+Proposed:
+- TypeScript, one parser per file type, with steps: extract, validate, review, load. Netlify Functions do not run Python, and one language lets the same parsers run in the API and on a computer. The `pdftotext` program is not available there, so read text PDFs with a JavaScript library such as `pdfjs-dist`.
+- The same API accepts the other file types too. Only a coordinator can upload, with their own credential, separate from the driver login.
+- After an upload, the coordinator sees what was read next to the scan, fixes mistakes and confirms. Drivers see the new mark-up only after that.
+- Loading the same file twice changes nothing.
+- Validation covers run counts, times in order, totals matching the book, and every open run looked up in the runbook. A failed check blocks the load.
+- Core tables: `source_file`, `signup`, `holiday`, `run`, `run_day`, `run_segment`, `driver`, `driver_alias`, `board_status`, `markup_day`, `show_up`, `open_run`.
+- The database URI is needed only once the parsers pass on the sample files. Ask for it then, to be stored as a secret and never sent in chat.
+
+### 2. Main page: the day's runs (Decided)
+- A calendar view of all runs for the day, placed by start time on a timeline.
+- A filter by start division, the division where the run begins.
+- A line marks the current time, live to the second.
+- Each run box shows run number, start, end, total work hours and cost.
+- Cost is the highest of the runbook's four pay rates for that run and day type (the "4th" column), from the runbook in effect that day.
+- A run with no pay in the runbook shows "N/A" as its cost. This covers the 11 extra board runs and runs that are only on the mark-up.
+- Clicking a box opens the detail: routes, trips, places and times, blocks, breaks.
+
+Proposed:
+- Make open runs stand out, with an "open only" filter.
+- "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
+- Runs past midnight stay on the day they started.
+- Show which mark-up is in use and its date, and say so clearly when the day has none yet.
+- Design for phones first.
+
+### 3. Login (Decided)
+- The whole site is for drivers only. A driver logs in with their name and seniority number. No email, no password.
+- The site collects no real input from drivers. It uses the name to customize the view.
+- The login only has to keep outsiders out. Seniority numbers are already posted at work, so coworkers knowing each other's number is not a concern.
+
+Proposed:
+- This login is also the access gate, so there is no extra question to answer.
+- Use the number from the full-time seniority list (1 to 157 in January 2027). It is unique, while hold-down list positions repeat across divisions. It changes each sign-up, so check it against the list in effect. Until 2027-01-10, use the January list, because no earlier one was received.
+- The API checks the login and returns a signed token that expires. Every request for data needs that token. The page alone never decides who gets in.
+- An outsider who knows a driver's name could try all the numbers, since there are only about 157. Limit login attempts and give the same error for a wrong name or number.
+- Treat everything behind this login as visible to every driver.
+- Coordinator uploads use a separate, strong credential. A driver login can never upload.
+
+### 4. Personal view (Decided)
+- Preferences stay in the browser's local storage.
+- The driver sees a personal calendar: days off, hold-down, show-up times.
+
+### 5. Hosting (Decided)
+- The site is a single page application on GitHub Pages. Use hash routing or a 404 fallback, because Pages serves only static files.
+- The small backend API runs on Netlify.
+- The database is the owner's PostgreSQL 18 cloud service.
+
+## The API on Netlify
+
+Facts were checked against [Netlify's documentation](https://docs.netlify.com/) on 2026-12-29. Add `.md` to a docs page address to get plain text. The design is **Proposed**.
+
+### Limits
+| Limit | Value | Effect here |
+| --- | --- | --- |
+| Normal function time | 60 seconds | Reading the sample mark-up took about 4 seconds on a test machine. Netlify's default is half a virtual CPU, so expect it to be slower there and measure it. |
+| Memory | 1024 MB; more needs a Pro plan | The test used about 300 MB. |
+| Request size | 6 MB, about 4.5 MB for files | The largest sample file is under 1 MB. Refuse bigger files with a clear message. |
+| Background function | 15 minutes, 256 KB request, included in the Free plan | Only needed if reading gets too slow. Save the file first and pass its id, since the file itself is too big. |
+| Free plan | 300 credits a month: 15 per production deploy, 10 per hour of function time, 2 per 10,000 requests | When credits run out, all the account's projects stop until the next cycle. Deploy to production only when API code changes, using an `ignore` command. Preview deploys use no credits. |
+| Region | Ohio; changing it needs a Pro plan | Fastest if the database is in the eastern US. |
+
+These limits are for credit-based plans. An account made before 2025-09-04 may be on a legacy plan, which has no background functions.
+
+Sources: [function configuration](https://docs.netlify.com/build/functions/configuration/), [background functions](https://docs.netlify.com/build/functions/background-functions/), [credit plans](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), [pricing](https://www.netlify.com/pricing/).
+
+### Design
+- Use Netlify Functions in TypeScript, in `netlify/functions/`. Netlify Server is not needed: it is for connections that stay open.
+- Endpoints: driver login, runs for a day, run detail, personal calendar, coordinator login, upload, review and confirm.
+- Upload flow: receive the PDF, read it, save the result as a draft, let the coordinator correct and confirm, then show it to drivers.
+- Send the scan only to our own function. Do not send it to an outside OCR or AI service without the owner's approval, because it holds names.
+- Store the uploaded PDF privately, or delete it after confirmation. Never at a public address.
+
+### Database connection
+- Read `DATABASE_URL` inside the function only, and connect with TLS.
+- Use the provider's pooled connection address if it has one, with a very small pool per function. Give the pool a short idle timeout, and reconnect if a connection has closed.
+- Netlify's outgoing addresses change and fixed ones ([Private Connectivity](https://docs.netlify.com/manage/security/private-connectivity/)) are an Enterprise add-on. The database must therefore accept connections from any address, protected by TLS and a strong password.
+- Use a database user with only the rights the API needs.
+
+### Secrets
+- Set `DATABASE_URL`, the token signing key and the coordinator credential in Netlify's own settings, marked as secret. Values in `netlify.toml` do not reach functions, and that file is public here.
+- A changed value takes effect only after a new deploy. See [environment variables](https://docs.netlify.com/build/functions/environment-variables/).
+- This repository is public, so preview deploys must not get the real database. Set the real values for the production context only, and set the [untrusted deploys policy](https://docs.netlify.com/build/environment-variables/get-started/#untrusted-deploys-and-sensitive-variables) to "Build without sensitive variables".
+
+### Calls from the GitHub Pages site
+- The site and API are on different domains. Functions must send the CORS headers themselves, on errors too, and answer the browser's `OPTIONS` check first.
+- Allow only the site's own origin, `https://denz93.github.io`, never `*`.
+- Send the login token in the `Authorization` header, not a cookie, because browsers often block cookies between domains.
+- Limit login attempts with the function's `rateLimit` setting, which counts per visitor address over at most 180 seconds. The Free plan allows [two such rules per project](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/): use them for driver login and coordinator login.
+
+## Assumption to confirm
+
+The site shows all runs, open runs and show-up times, and does not estimate which run a driver will get.
+
+## Order of work (Proposed)
+
+1. Runbook parser, checked against both books.
+2. Seniority list parser, then mark-up and hold-down parsers with the review step.
+3. Database schema and load. The URI is needed here.
+4. API on Netlify: login, upload, coordinator review, data for the site.
+5. Main page, then run detail.
+6. Personal view and calendar.
+7. Publish to GitHub Pages.
+
+Nothing has been built yet. Add build, test and run commands here when they exist.
