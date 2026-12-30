@@ -186,6 +186,13 @@ test('a last day entered by the coordinator ends a sign-up early', options, asyn
   assert.deepEqual((await call('GET', 'status', { token })).body.signups, [{ start: '2099-01-04', end: null, entered: false }, { start: '2020-01-05', end: '2027-02-02', entered: true }]);
   assert.equal((await at('2027-02-02')).runs.length, 3);
   assert.deepEqual([(await at('2027-02-03')).signup, (await at('2027-02-03')).runs], [null, []]);
+  const late = await call('POST', 'scan', { token, body: { sha256: 'e'.repeat(64), data: { kind: 'markup', serviceDate: '2027-02-03', showUps: [], openRuns: [] } } });
+  assert.equal(late.status, 422);
+  assert.match(late.body.error, /No shake-up covers 2027-02-03/);
+  assert.equal((await end('2020-01-05', '2027-01-31')).status, 200);
+  const cut = await at('2027-02-01');
+  assert.deepEqual([cut.markupConfirmedAt, cut.runs, cut.showUps], [null, [], []], 'a mark-up does not count outside a shake-up');
+  assert.deepEqual((await call('GET', 'status', { token })).body.files.filter((f: { kind: string }) => f.kind === 'markup').map((f: { signup: string | null }) => f.signup), [null]);
   assert.equal((await logIn('Sample Bo', 2)).status, 200, 'drivers can still log in between two sign-ups');
 
   assert.equal((await end('2020-01-05', null)).status, 200);

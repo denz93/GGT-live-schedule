@@ -24,14 +24,15 @@ LANGUAGE sql STABLE AS $$
   SELECT f.start_date, f.end_date FROM found f WHERE f.end_date IS NULL OR on_day <= f.end_date
 $$;
 
--- The confirmed import in effect on a day. A mark-up is only for its own day. A runbook and a seniority list count for
+-- The confirmed import in effect on a day. Every file belongs to one sign-up, and nothing counts on a day that no
+-- sign-up covers. A mark-up is only for its own day. A runbook and a seniority list count for
 -- their own sign-up. A hold-down list lasts until the next one, but not into another sign-up.
 CREATE OR REPLACE FUNCTION source_for(wanted source_kind, on_day date) RETURNS bigint
 LANGUAGE sql STABLE AS $$
   SELECT id FROM source_file
   WHERE kind = wanted AND confirmed_at IS NOT NULL
     AND CASE wanted
-      WHEN 'markup' THEN effective_date = on_day
+      WHEN 'markup' THEN effective_date = on_day AND EXISTS (SELECT FROM signup_on(on_day))
       WHEN 'board' THEN effective_date BETWEEN (SELECT start_date FROM signup_on(on_day)) AND on_day
       ELSE effective_date = (SELECT start_date FROM signup_on(on_day))
     END

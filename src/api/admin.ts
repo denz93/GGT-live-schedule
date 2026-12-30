@@ -32,6 +32,11 @@ export const confirmScan: Handler = async (request) => {
   const data = checkScan(body.data);
   const sha256 = createHash('sha256').update(body.sha256).update(JSON.stringify(data)).digest('hex');
   return withDb(async (db) => {
+    // Drivers would never see it, because everything belongs to a shake-up.
+    const day = effectiveDateOf(data);
+    if (!(await db.query('SELECT FROM signup_on($1)', [day])).rowCount) {
+      throw new ApiError(422, `No shake-up covers ${day}. Check the date, or upload the runbook of that shake-up first.`);
+    }
     const answer = await store(db, data, sha256);
     // Confirming an earlier version again must bring it back, so it becomes the newest one.
     if (!answer.created) await db.query('UPDATE source_file SET confirmed_at = now() WHERE sha256 = $1', [sha256]);
@@ -45,8 +50,8 @@ export const status: Handler = async (request) => {
     const ready = (await db.query(`SELECT to_regclass('signup_end') IS NOT NULL AS ready`)).rows[0].ready as boolean;
     if (!ready) return { ready, files: [], signups: [] };
     const files = await db.query<Omit<LoadedFile, 'confirmedAt'> & { at: Date }>(
-      `SELECT DISTINCT ON (kind, effective_date) kind, effective_date::text AS day, confirmed_at AS at
-       FROM source_file WHERE confirmed_at IS NOT NULL ORDER BY kind, effective_date DESC, confirmed_at DESC`);
+      `SELECT DISTINCT ON (kind, effective_date) kind, effective_date::text AS day, confirmed_at AS at, p.start_date::text AS signup
+       FROM source_file LEFT JOIN signup_on(effective_date) p ON true WHERE confirmed_at IS NOT NULL ORDER BY kind, effective_date DESC, confirmed_at DESC`);
     const signups = await db.query<Signup & { entered: boolean }>(
       `SELECT p.start_date::text AS start, p.end_date::text AS "end", EXISTS (SELECT FROM signup_end e WHERE e.start_date = p.start_date AND e.end_date = p.end_date) AS entered
        FROM (SELECT DISTINCT effective_date AS day FROM source_file WHERE kind IN ('runbook', 'seniority') AND confirmed_at IS NOT NULL) s, signup_on(s.day) p

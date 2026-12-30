@@ -40,10 +40,11 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 Every source changes over time, each on its own cycle. Store each import as a new dated version, never overwrite history, and choose the version by the date being viewed.
 
 ### Sign-up (shake-up) dates
-- **Decided:** a sign-up has a start date, always a Sunday, and an end date. The end date can also follow from the start of the next sign-up.
+- **Decided:** everything is organized by sign-up: runbook, bids, hold-down lists and mark-ups. A sign-up has a start date, always a Sunday, and an end date. The end date can also follow from the start of the next sign-up.
 - The runbook and the seniority list print the start as their effective date. None of the files read so far prints an end date.
 - Proposed: a sign-up ends the day before the next one starts, or on a last day the coordinator enters on the upload page, whichever comes first. Without either, it goes on.
 - Proposed: a day after the end shows no runs. A runbook, seniority list or hold-down list never counts outside its own sign-up. If the new seniority list arrives before the new runbook, the old runbook still stops.
+- A mark-up or hold-down list belongs to the sign-up that covers its date. If none does, the upload page refuses it.
 - A file whose effective date is not a Sunday is refused.
 
 ### Runbook: changes each sign-up

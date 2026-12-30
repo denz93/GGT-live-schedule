@@ -79,6 +79,6 @@ export interface Plan {
 
 export interface ReviewIssue { where: string; message: string; severity: 'error' | 'review' }
 
-export interface LoadedFile { kind: 'runbook' | 'seniority' | 'markup' | 'board'; day: string; confirmedAt: string }
+export interface LoadedFile { kind: 'runbook' | 'seniority' | 'markup' | 'board'; day: string; /** Start of the shake-up it belongs to. */ signup: string | null; confirmedAt: string }
 
 export interface NameMatch { key: string; printed: string; suggestedId: string | null }

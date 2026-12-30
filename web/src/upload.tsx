@@ -5,7 +5,7 @@ import type { Board, Markup } from '../../src/import/types.ts';
 import { link } from './app.tsx';
 import { BoardEditor, MarkupEditor } from './scan-editor.tsx';
 import { request, useData, type Session } from './session.ts';
-import { longDate, moment } from './time.ts';
+import { longDate, mediumDate, moment } from './time.ts';
 
 type LoadedSignup = Signup & { entered: boolean };
 
@@ -159,8 +159,8 @@ function Loaded({ files }: { files: LoadedFile[] }) {
     <div className="loaded">
       <h2>What drivers see now</h2>
       <table>
-        <thead><tr><th>File</th><th>For</th><th>Confirmed</th></tr></thead>
-        <tbody>{files.slice(0, 30).map((f) => <tr key={f.kind + f.day}><td>{KIND[f.kind]}</td><td>{f.kind === 'markup' ? '' : 'from '}{longDate(f.day)}</td><td>{moment(f.confirmedAt)}</td></tr>)}</tbody>
+        <thead><tr><th>File</th><th>For</th><th>Shake-up</th><th>Confirmed</th></tr></thead>
+        <tbody>{files.slice(0, 30).map((f) => <tr key={f.kind + f.day}><td>{KIND[f.kind]}</td><td>{f.kind === 'markup' ? '' : 'from '}{longDate(f.day)}</td><td>{f.signup ? mediumDate(f.signup) : 'None, not shown'}</td><td>{moment(f.confirmedAt)}</td></tr>)}</tbody>
       </table>
     </div>
   );
