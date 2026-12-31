@@ -133,6 +133,7 @@ Proposed:
 - In the detail, breaks are highlighted, and layovers in a dimmer shade of the same colour.
 - A run that starts at 11:00 a.m. or later is a night run, driven by the night extra board: the drivers whose show-up is at 11:00 a.m. or later. The timeline must tell day and night runs apart.
 - Moving the timeline sideways smoothly brings the first run of that time to the top left, right below the hours and never under them, from above or from below. This also works for the last runs of the day, so there is empty room below them.
+- While the present time is not on the screen, a button leads back to it: an arrow in the strip above the hours, at the right edge when the present is later than the time on the screen, at the left edge when it is earlier. It shows the present time, live to the second, and never covers the hours. A day without the line for the current time has no button.
 - Closing the run detail returns to the page where it was opened, such as Show-ups.
 - Changing the day never moves the date buttons or the rest of the layout.
 - The run list and run detail also work without a connection, from a copy saved on the device, because a runbook does not change during a sign-up.

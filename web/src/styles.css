@@ -100,7 +100,7 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .saved .quiet { padding: 0; min-height: 0; }
 .saved.waiting { overflow: hidden; animation: appear .2s 2s both; }
 @keyframes appear { from { max-height: 0; padding-block: 0; opacity: 0; } to { max-height: 4rem; } }
-.timeline { --axis: 3.2rem; --row: 3.1rem; container-type: size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
+.timeline { --strip: 1.75rem; --axis: 3.7rem; --row: 3.1rem; container-type: size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 .timeline:focus-visible { outline-offset: -3px; }
 /* The room at the bottom lets the last row come up to the hours too. */
 .scale { position: relative; min-width: 100%; min-height: 100%; padding-bottom: max(.5rem, 100cqh - var(--axis) - .35rem - var(--row)); }
@@ -108,21 +108,31 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .axis > span { position: absolute; bottom: .35rem; padding-left: .25rem; }
 .axis .full { font-weight: 700; font-size: 1rem; color: var(--ink); }
 /* Day and night: a strip over the hours, a tint behind the night, and another colour and a moon on its boxes. */
-.shifts { position: absolute; inset: 0 0 auto; height: 1.25rem; display: flex; color: var(--ink); font: 600 .85rem/1.25rem var(--condensed); }
+.shifts { position: absolute; inset: 0 0 auto; height: var(--strip); display: flex; color: var(--ink); font: 600 .85rem/var(--strip) var(--condensed); }
 .shifts b { flex: none; background: var(--run); font-weight: inherit; }
 .shifts .night { flex: 1; background: var(--night); }
 .shifts span { position: sticky; left: 0; padding: 0 .5rem; white-space: nowrap; }
+/* The way back to the present time, in the strip above the hours, at the side where that time is. */
+.jump { position: sticky; top: 0; left: 0; z-index: 4; width: 100cqw; height: 0; }
+.jump button { position: absolute; top: 0; height: 2.75rem; padding: 0; border: 0; background: none; display: flex; align-items: flex-start; }
+.jump span { background: var(--orange); color: light-dark(#fff, #14100e); font: 700 .95rem/var(--strip) var(--condensed); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jump.left button { left: 0; }
+.jump.left span { padding: 0 .5rem 0 1.1rem; clip-path: polygon(.8rem 0, 100% 0, 100% 100%, .8rem 100%, 0 50%); }
+.jump.right button { right: 0; }
+.jump.right span { padding: 0 1.1rem 0 .5rem; clip-path: polygon(0 0, calc(100% - .8rem) 0, 100% 50%, calc(100% - .8rem) 100%, 0 100%); }
+/* Room for the button in front of the words. */
+.jump.left + .axis .shifts span { left: 8.4rem; }
 .dusk { position: absolute; inset-block: var(--axis) 0; right: 0; background: color-mix(in oklab, var(--night) 16%, transparent); border-left: 2px solid var(--night); }
 .moon { display: inline-block; flex: none; width: .7em; height: .7em; border-radius: 50%; box-shadow: inset -.22em -.1em 0 0 currentColor; }
 .shifts .moon { margin-right: .35em; }
 .flag { position: absolute; bottom: 0; translate: -50% 0; background: var(--orange); color: light-dark(#fff, #14100e); font: 700 .95rem/1 var(--condensed); padding: .35rem .45rem; border-radius: 4px 4px 0 0; white-space: nowrap; }
 /* The driver's own show-up: "You" with an arrow above the hours, and a line down from it. */
-.personal { --axis: 4.5rem; }
-.showup { position: absolute; top: 1.3rem; translate: -50% 0; color: var(--mine); font: 700 1rem/1 var(--condensed); }
+.personal { --axis: 5rem; }
+.showup { position: absolute; top: calc(var(--strip) + .05rem); translate: -50% 0; color: var(--mine); font: 700 1rem/1 var(--condensed); }
 .showup::before { content: ''; position: absolute; top: 1.35rem; left: 50%; width: 3px; height: 1.9rem; translate: -50% 0; background: var(--mine); }
 .showup::after { content: ''; position: absolute; top: 1rem; left: 50%; translate: -50% 0; border: .4rem solid transparent; border-block: .5rem solid var(--mine); border-bottom: 0; }
 /* Pinned to the edge while the show-up is earlier than the time on the screen. */
-.earlier { position: sticky; left: .4rem; display: none; width: max-content; padding-top: 1.35rem; color: var(--mine); font: 700 1rem/1 var(--condensed); }
+.earlier { position: sticky; left: .4rem; display: none; width: max-content; padding-top: calc(var(--strip) + .1rem); color: var(--mine); font: 700 1rem/1 var(--condensed); }
 .earlier::before { content: ''; display: inline-block; margin-right: .25rem; border: .35rem solid transparent; border-inline: 0 solid var(--mine); border-right-width: .5rem; }
 .past .earlier { display: block; }
 .past .showup { visibility: hidden; }

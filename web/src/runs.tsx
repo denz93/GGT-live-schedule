@@ -109,6 +109,7 @@ const BOX = 38;
 const TICK = 15;
 /** Room for the left half of the word above the show-up, in minutes. */
 const YOU = 6;
+const motion = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
 const rem = (minutes: number) => `${minutes * MINUTE}rem`;
 
 const Moon = ({ label }: { label?: string }) => <i className="moon" role={label && 'img'} aria-label={label} />;
@@ -138,6 +139,8 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
 
   const scroller = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
+  /** Where the present time is while it is not on the screen. */
+  const [away, setAway] = useState<'left' | 'right' | null>(null);
   /** Where the last scrolling ended, and whether the page itself is scrolling now. */
   const rest = useRef({ timer: 0, top: 0, left: 0, own: false, touched: false, moved: false, from });
 
@@ -149,11 +152,12 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     const rowHeight = list.current!.firstElementChild!.getBoundingClientRect().height;
     return { pixels, rowHeight, left: from + scrollLeft / pixels, right: from + (scrollLeft + clientWidth) / pixels, row: Math.min(Math.round(scrollTop / rowHeight), runs.length - 1) };
   };
-  /** Only runs whose box fits in the time on the screen are clear. */
+  /** Only runs whose box fits in the time on the screen are clear. Also finds out whether the present time is on the screen. */
   const mark = () => {
     const { left, right, pixels } = view();
     const rows = [...list.current!.children] as HTMLElement[];
     const widths = rows.map((row) => (row.lastElementChild as HTMLElement).offsetWidth / pixels);
+    setAway(!live ? null : minute < left ? 'left' : minute > right ? 'right' : null);
     scroller.current!.classList.toggle('past', showUp !== null && showUp.start! < left);
     runs.forEach((r, i) => rows[i]!.classList.toggle('out', r.start < left || r.start + widths[i]! > right));
   };
@@ -164,6 +168,19 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     if (Math.abs(left - s.scrollLeft) < 2 && Math.abs(top - s.scrollTop) < 2) return;
     rest.current.own = behavior === 'smooth';
     s.scrollTo({ left, top, behavior });
+    if (behavior === 'instant') Object.assign(rest.current, { top: s.scrollTop, left: s.scrollLeft });
+  };
+  /** The present time, and the runs that start next. */
+  const present = () => {
+    const { rowHeight, pixels } = view();
+    const next = runs.findIndex((r) => r.start >= minute);
+    return { top: (next < 0 ? runs.length - 1 : next) * rowHeight, left: (minute - TICK - from) * pixels };
+  };
+  const jump = () => {
+    rest.current.moved = true;
+    scrollTo(present(), motion());
+    // The button goes away, so the keyboard goes on from the timeline.
+    scroller.current!.focus({ preventScroll: true });
   };
   /** Moves the scale to the first row, but only if no clear box is on the screen: otherwise the timeline stays where it is. */
   const showTime = (behavior: ScrollBehavior) => {
@@ -186,13 +203,15 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     Object.assign(r, { top: s.scrollTop, left: s.scrollLeft, own: false });
     if (own || (down < 2 && aside < 2)) return;
     // After moving sideways the rows follow to the runs of that time. A finger rarely moves straight, so a slanted movement counts too.
-    (aside * 2 > down ? showRuns : showTime)(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+    (aside * 2 > down ? showRuns : showTime)(motion());
   };
   const wait = () => {
     clearTimeout(rest.current.timer);
     rest.current.timer = window.setTimeout(settle, 120);
   };
   const onScroll = () => { mark(); wait(); };
+  const latestMark = useRef(mark);
+  latestMark.current = mark;
   // Never move the page under a finger, and let the person interrupt a movement.
   const onTouchStart = () => Object.assign(rest.current, { touched: true, own: false, moved: true });
   const onTouchEnd = () => { rest.current.touched = false; wait(); };
@@ -204,19 +223,20 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     showTime('instant');
     Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft, own: false });
     mark();
-    addEventListener('resize', mark);
+    const again = () => { if (scroller.current) latestMark.current(); };
+    addEventListener('resize', again);
     // The boxes get their real width only with the site's own font.
-    void document.fonts.ready.then(() => scroller.current && mark());
-    return () => removeEventListener('resize', mark);
+    void document.fonts.ready.then(again);
+    return () => removeEventListener('resize', again);
   }, [runs, from]);
+  // The present time moves off or onto the screen by itself too.
+  useLayoutEffect(mark, [Math.floor(minute), live]);
   useLayoutEffect(() => {
     // Once, on opening the day: go to the run asked for, or to the present time and the runs that start next.
     const asked = runs.find((r) => r.run === selected);
-    const next = asked ?? (live ? runs.find((r) => r.start >= minute) : undefined);
-    if (next) {
+    if (asked || live) {
       const { rowHeight, pixels } = view();
-      scrollTo({ top: runs.indexOf(next) * rowHeight, left: ((asked ? asked.start : minute) - TICK - from) * pixels }, 'instant');
-      Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft });
+      scrollTo(asked ? { top: runs.indexOf(asked) * rowHeight, left: (asked.start - TICK - from) * pixels } : present(), 'instant');
       mark();
     }
     return () => clearTimeout(rest.current.timer);
@@ -231,13 +251,14 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     const time = Math.max(showUp.start! - TICK, own < 0 ? 0 : runs[own]!.start + BOX + 2 - (right - left));
     const row = own < 0 ? runs.findIndex((r) => r.start >= showUp.start!) : own - 1;
     scrollTo({ left: (time - from) * pixels, top: (row < 0 ? runs.length - 1 : row) * rowHeight }, 'instant');
-    Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft });
     mark();
   }, [showUp?.start, mine]);
 
+  const time = clock(Math.floor(minute)).replace(' ', `:${String(now.seconds % 60).padStart(2, '0')} `);
   return (
     <section ref={scroller} className={`timeline${driver ? ' personal' : ''}`} tabIndex={0} onScroll={onScroll} onKeyDown={() => { rest.current.moved = true; }} onWheel={() => Object.assign(rest.current, { own: false, moved: true })} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} aria-label={`Runs on ${longDate(date)} by start time`}>
       <div className="scale" style={{ width: rem(to - from) }}>
+        {away && <div className={`jump ${away}`}><button type="button" aria-label="Go to the present time" onClick={jump}><span>Now {time}</span></button></div>}
         <div className="axis" aria-hidden="true">
           <div className="shifts">
             {from < NIGHT && <b style={{ width: rem(Math.min(to, NIGHT) - from) }}><span>Day runs</span></b>}
@@ -246,7 +267,7 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
           {showUp && <b className="showup" style={{ left: rem(showUp.start! - from) }}>You</b>}
           {showUp && <b className="earlier">You</b>}
           {ticks.map((t) => <span key={t} className={t % 60 ? '' : 'full'} style={{ left: rem(t - from) }}>{t % 60 ? shortClock(t).slice(0, -1) : shortClock(t).replace(':00', '')}</span>)}
-          {live && <time className="flag" style={{ left: `max(2.9rem, ${rem(minute - from)})` }}>{clock(Math.floor(minute)).replace(' ', `:${String(now.seconds % 60).padStart(2, '0')} `)}</time>}
+          {live && <time className="flag" style={{ left: `max(2.9rem, ${rem(minute - from)})` }}>{time}</time>}
         </div>
         {to > NIGHT && <div className="dusk" style={{ left: rem(Math.max(0, NIGHT - from)) }} aria-hidden="true" />}
         {ticks.slice(1).map((t) => <i key={t} className={t % 60 ? 'tick' : 'tick full'} style={{ left: rem(t - from) }} />)}
