@@ -3,9 +3,12 @@ import type { LoadAnswer } from '../../src/api/admin.ts';
 import type { LoadedFile, NameMatch, ReviewIssue, Signup } from '../../src/api/types.ts';
 import type { Board, Markup } from '../../src/import/types.ts';
 import { link } from './app.tsx';
+import { LoadingUpload } from './loading.tsx';
+import { ProgressBar, type Task } from './progress-bar.tsx';
 import { BoardEditor, MarkupEditor } from './scan-editor.tsx';
-import { request, useData, type Session } from './session.ts';
+import { request, useData, usePreference, type Session } from './session.ts';
 import { longDate, mediumDate, moment } from './time.ts';
+import { expected, hasPictures, learn, type Speeds, type Work } from './upload-time.ts';
 
 type LoadedSignup = Signup & { entered: boolean };
 
@@ -15,7 +18,7 @@ type TextFile = { summary: { kind: 'runbook' | 'seniority'; day: string; text: s
 type Scan = { sha256: string; data: Markup | Board };
 type Step =
   | { at: 'choose' }
-  | { at: 'reading'; name: string }
+  | { at: 'reading' }
   | { at: 'text'; file: File; found: TextFile }
   | { at: 'scan'; pdf: string; scan: Scan }
   | { at: 'done'; answer: LoadAnswer };
@@ -25,6 +28,8 @@ export function Upload({ session }: { session: Session }) {
   const [step, setStep] = useState<Step>({ at: 'choose' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [task, setTask] = useState<Task | null>(null);
+  const [speeds, setSpeeds] = usePreference<Speeds>(session, 'upload-speeds', {});
 
   // Unsaved corrections would be lost.
   useEffect(() => {
@@ -47,23 +52,39 @@ export function Upload({ session }: { session: Session }) {
     }
   }
 
+  /** Sends a file with a progress bar, and remembers how long it took for the next one. */
+  async function send<T>(path: string, file: File, work: Work, label: string): Promise<T> {
+    const started = { label, startedAt: Date.now(), whole: expected(work, file.size, speeds), done: false };
+    setTask(started);
+    try {
+      const answer = await request<T>(path, session.token, file);
+      setSpeeds(learn(work, file.size, Date.now() - started.startedAt, speeds));
+      setTask({ ...started, done: true });
+      // Long enough to see the bar fill up.
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      return answer;
+    } finally {
+      setTask(null);
+    }
+  }
+
   const read = (file: File) => attempt(async () => {
-    setStep({ at: 'reading', name: file.name });
-    const found = await request<TextFile | Scan>('upload', session.token, file);
+    setStep({ at: 'reading' });
+    const found = await send<TextFile | Scan>('upload', file, hasPictures(await file.arrayBuffer()) ? 'scan' : 'text', `Reading ${file.name}`);
     setStep('data' in found ? { at: 'scan', pdf: URL.createObjectURL(file), scan: found } : { at: 'text', file, found });
   }, { at: 'choose' });
 
   const finish = (answer: LoadAnswer) => { setStep({ at: 'done', answer }); status.reload(); scrollTo(0, 0); };
 
   if (status.error && !status.data) return <p className="notice error" role="alert">{status.error} <button type="button" className="quiet" onClick={status.reload}>Try again</button></p>;
-  if (!status.data) return <p className="notice">Loading…</p>;
+  if (!status.data) return <LoadingUpload />;
   if (!status.data.ready) {
     return (
       <section className="upload">
         <h1>Set up the database</h1>
         <p>The database is connected but does not have the newest tables. This adds them and removes nothing.</p>
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="button" className="main" disabled={busy} onClick={() => attempt(async () => { await request('setup', session.token, {}); status.reload(); })}>{busy ? 'Setting up…' : 'Set up'}</button>
+        <button type="button" className="main" disabled={busy} aria-busy={busy} onClick={() => attempt(async () => { await request('setup', session.token, {}); status.reload(); })}>{busy ? 'Setting up…' : 'Set up'}</button>
       </section>
     );
   }
@@ -75,11 +96,10 @@ export function Upload({ session }: { session: Session }) {
         <>
           <h1>Upload a file</h1>
           <p>Mark-up, hold-down list, runbook or seniority list, as a PDF. Scans should be upright, at 300 dpi. You check what was read before drivers see it, and the PDF itself is not kept.</p>
-          <label className="main file">
-            {step.at === 'reading' ? `Reading ${step.name}…` : 'Choose a PDF'}
+          {step.at === 'reading' ? task && <ProgressBar task={task} /> : <label className="main file">
+            Choose a PDF
             <input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void read(file); }} />
-          </label>
-          {step.at === 'reading' && <p role="status">A scan can take up to a minute.</p>}
+          </label>}
           <Loaded files={status.data.files} />
           <Signups session={session} signups={status.data.signups} onChange={status.reload} />
           <Names session={session} />
@@ -90,8 +110,8 @@ export function Upload({ session }: { session: Session }) {
           <h1>{KIND[step.found.summary.kind]}, effective {longDate(step.found.summary.day)}</h1>
           <p>{step.found.summary.text}.</p>
           <Issues issues={step.found.issues} />
-          {step.found.issues.some((i) => i.severity === 'error') ? <p className="error">This file has problems that must be fixed in the file or the reader first. Nothing was stored.</p> : (
-            <button type="button" className="main" disabled={busy} onClick={() => attempt(async () => finish(await request<LoadAnswer>('upload?confirm=1', session.token, step.file)))}>{busy ? 'Saving…' : 'Show it to drivers'}</button>
+          {step.found.issues.some((i) => i.severity === 'error') ? <p className="error">This file has problems that must be fixed in the file or the reader first. Nothing was stored.</p> : task ? <ProgressBar task={task} /> : (
+            <button type="button" className="main" disabled={busy} onClick={() => attempt(async () => finish(await send<LoadAnswer>('upload?confirm=1', step.file, 'store', `Saving ${step.file.name}`)))}>Show it to drivers</button>
           )}
           <button type="button" className="quiet" disabled={busy} onClick={() => setStep({ at: 'choose' })}>Cancel</button>
         </>
@@ -144,7 +164,7 @@ function Review({ scan, pdf, busy, error, onConfirm, onCancel }: { scan: Scan; p
           {data.kind === 'markup' ? <MarkupEditor data={data} onChange={setData} /> : <BoardEditor data={data} onChange={setData} />}
           {error && <p className="error" role="alert">{error}</p>}
           <p className="actions">
-            <button type="button" className="main" disabled={busy} onClick={() => onConfirm({ ...data, issues: [] })}>{busy ? 'Saving…' : 'It matches, show it to drivers'}</button>
+            <button type="button" className="main" disabled={busy} aria-busy={busy} onClick={() => onConfirm({ ...data, issues: [] })}>{busy ? 'Saving…' : 'It matches, show it to drivers'}</button>
             <button type="button" className="quiet" disabled={busy} onClick={onCancel}>Discard</button>
           </p>
         </div>

@@ -35,7 +35,7 @@ export function Login({ onLogin }: { onLogin: (session: Session) => void }) {
           </>
         )}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="main" disabled={busy}>{busy ? 'Checking…' : 'Log in'}</button>
+        <button className="main" disabled={busy} aria-busy={busy}>{busy ? 'Checking…' : 'Log in'}</button>
         <button type="button" className="quiet" onClick={() => { setCoordinator(!coordinator); setError(null); }}>{coordinator ? 'I am a driver' : 'Coordinator login'}</button>
         <small>Not an official Golden Gate Transit site.</small>
       </form>

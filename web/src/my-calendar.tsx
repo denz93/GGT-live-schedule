@@ -1,4 +1,5 @@
 import type { Plan, PlanDay } from '../../src/api/types.ts';
+import { LoadingMonth } from './loading.tsx';
 import { link } from './app.tsx';
 import { useData, type Session } from './session.ts';
 import { addDays, clock, formatDate, longDate, shortClock, useNow } from './time.ts';
@@ -46,7 +47,7 @@ export function MyCalendar({ session, date }: { session: Session; date: string }
         <a href={link('mine', nextMonth)} aria-label="Month after">›</a>
       </div>
       {error && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
-      {!data && !error && <p className="notice">Loading your calendar…</p>}
+      {!data && !error && <LoadingMonth />}
       {data && (
         <ol className="month">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <li key={d} className="weekday" aria-hidden="true">{d}</li>)}

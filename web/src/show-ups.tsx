@@ -2,6 +2,7 @@ import type { Day, Run, ShowUpRow } from '../../src/api/types.ts';
 import { possibleRuns } from '../../src/assign.ts';
 import { link } from './app.tsx';
 import { Checked, Controls, DivisionPicker, useDivisions } from './controls.tsx';
+import { LoadingShowUps } from './loading.tsx';
 import { driverNote, RunSheet } from './run-sheet.tsx';
 import { SavedNote } from './runs.tsx';
 import { useData, type Session } from './session.ts';
@@ -15,7 +16,7 @@ export function ShowUps({ session, date, selected }: { session: Session; date: s
     <div className="page">
       <div className="fill">
         {error && !data && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
-        {!data && !error && <p className="notice">Loading show-ups…</p>}
+        {!data && !error && <LoadingShowUps />}
         {data && savedAt && <SavedNote at={savedAt} error={error} reload={reload} />}
         {data && <Boards day={data} chosen={divisions} me={me} />}
         {data && !savedAt && <Checked at={at!} loading={loading} error={error} reload={reload} />}

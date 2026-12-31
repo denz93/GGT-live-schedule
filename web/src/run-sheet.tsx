@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Day, RunDetail, Segment, ShowUpRow } from '../../src/api/types.ts';
 import type { Possible } from '../../src/assign.ts';
 import { steps, type Step } from '../../src/steps.ts';
+import { LoadingRun } from './loading.tsx';
 import { savedRun } from './schedule.ts';
 import { useData, type Session } from './session.ts';
 import { clock, cost, divisionName, duration, longDate } from './time.ts';
@@ -25,7 +26,7 @@ export function RunSheet({ session, date, run, day, possible, onClose }: { sessi
         </header>
         <p className="sub">{longDate(date)}</p>
         {error && !data && <p className="error" role="alert">{error}</p>}
-        {!data && !error && <p>Loading…</p>}
+        {!data && !error && <LoadingRun />}
         {data?.open && possible && <p className="possible">{possible}</p>}
         {data && <Facts run={data} />}
         {data && !data.book && <p className="notice">This run is on the mark-up but not in the runbook, so no detail is available.</p>}

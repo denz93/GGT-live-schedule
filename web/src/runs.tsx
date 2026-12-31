@@ -5,6 +5,7 @@ import { costLevel, RANGES, type CostScale } from './analysis-data.ts';
 import { link } from './app.tsx';
 import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
 import { useCostScale } from './cost-scale.ts';
+import { Bone, LoadingRuns } from './loading.tsx';
 import { keepSaved, readSaved } from './offline.ts';
 import { driverNote, RunSheet } from './run-sheet.tsx';
 import { savedDay } from './schedule.ts';
@@ -13,6 +14,7 @@ import { clock, daysBetween, duration, longDate, moment, shortClock, shortDate, 
 
 export function Runs({ session, date, selected }: { session: Session; date: string; selected: number | null }) {
   const { data, error, savedAt, reload } = useData<Day>(`day?date=${date}`, session.token, { read: (s) => savedDay(s, date) });
+  const loading = !data && !error;
   const scale = useCostScale(session.token, data?.signup?.start ?? null);
   const [divisions, setDivisions] = useDivisions(session);
   const [only, setOnly] = usePreference<'open' | null>(session, 'only', null);
@@ -39,11 +41,10 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
 
   return (
     <div className="page">
-      <DayNote day={data} saved={savedAt !== null} />
-      {me !== null && <MyDay day={data} saved={savedAt !== null} row={myRow} run={myRun} />}
+      <DayNote day={data} saved={savedAt !== null} loading={loading} />
+      {me !== null && <MyDay day={data} saved={savedAt !== null} loading={loading} row={myRow} run={myRun} />}
       {savedAt && <SavedNote at={savedAt} error={error} reload={reload} />}
       {error && !savedAt && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
-      {!data && !error && <p className="notice">Loading runs…</p>}
       {data && !data.runs.length && <p className="notice">No runs for {longDate(date)}. {data.service || !data.signup ? 'No shake-up that covers this day has been loaded.' : 'The runbook of this shake-up is missing, or does not say which service runs that day.'}</p>}
       {data && data.runs.length > 0 && !shown.length && (
         <p className="notice">
@@ -51,7 +52,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
           <button type="button" className="quiet" onClick={() => { setSearch(''); setOnly(null); setDivisions([]); }}>Show all runs</button>
         </p>
       )}
-      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} driver={me !== null} showUp={myRow?.status === 'show_up' ? myRow : null} mine={myRun?.run ?? null} scale={scale} /> : <div className="fill" />}
+      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} driver={me !== null} showUp={myRow?.status === 'show_up' ? myRow : null} mine={myRun?.run ?? null} scale={scale} /> : loading ? <LoadingRuns driver={me !== null} /> : <div className="fill" />}
       <Controls view="runs" date={date}>
         <div className="filters">
           <DivisionPicker chosen={divisions} onChange={setDivisions} label="Divisions where the run starts" />
@@ -65,9 +66,9 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
 }
 
 /** The driver's own show-up and possible run. It is always there, so that the timeline does not move. */
-function MyDay({ day, saved, row, run }: { day: Day | null; saved: boolean; row: ShowUpRow | null; run: Run | null }) {
+function MyDay({ day, saved, loading, row, run }: { day: Day | null; saved: boolean; loading: boolean; row: ShowUpRow | null; run: Run | null }) {
   const text = () => {
-    if (!day) return '';
+    if (!day) return loading && <BlinkingLine w="14rem" />;
     if (!day.showUps.length) return saved ? 'Your show-up time needs a connection.' : day.markupConfirmedAt ? 'This mark-up lists no show-ups.' : 'Your show-up time comes with the mark-up.';
     if (!row) return 'Your name is not on this mark-up.';
     if (row.status === 'off') return 'You are off.';
@@ -85,16 +86,18 @@ function MyDay({ day, saved, row, run }: { day: Day | null; saved: boolean; row:
 export function SavedNote({ at, error, reload }: { at: string; error: string | null; reload: () => void }) {
   return (
     <p className={`saved${error ? '' : ' waiting'}`} role="status">
-      Saved copy from {moment(at)}. {error ? <>A newer mark-up may be missing. <button type="button" className="quiet" onClick={reload}>Try again</button></> : 'Looking for changes…'}
+      Saved copy from {moment(at)}. {error ? <>A newer mark-up may be missing. <button type="button" className="quiet" onClick={reload}>Try again</button></> : <span className="blink">Looking for changes…</span>}
     </p>
   );
 }
 
 const SERVICE = { weekday: 'weekday', saturday: 'Saturday', sunday: 'Sunday and holiday' };
 
+const BlinkingLine = ({ w }: { w: string }) => <span className="blink late-in" aria-hidden="true"><Bone w={w} h=".75em" /></span>;
+
 /** Keeps its room while the day is loading, so that the timeline does not move. */
-function DayNote({ day, saved }: { day: Day | null; saved: boolean }) {
-  if (!day) return <p className="daynote" />;
+function DayNote({ day, saved, loading }: { day: Day | null; saved: boolean; loading: boolean }) {
+  if (!day) return <p className="daynote">{loading && <BlinkingLine w="min(20rem, 80%)" />}</p>;
   return (
     <p className="daynote">
       {day.holiday && <strong>{day.holiday}. </strong>}
