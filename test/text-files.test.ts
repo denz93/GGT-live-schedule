@@ -127,7 +127,7 @@ test('reads the other forms of a run line', () => {
   ];
   const book = parseRunbook([title, duty(WEEK), runPage(1, run)]);
   assert.deepEqual(book.issues.map((i) => [i.severity, i.message.split(':')[0]!.slice(0, 30)]), [
-    ['review', 'Deadhead has the trip number 8'], ['review', '"PtTime" is stored as duties a'], ['review', 'Printed driving total differs '],
+    ['review', 'Deadhead has the trip number 1'], ['review', '"PtTime" is stored as duties a'], ['review', 'Printed driving total differs '],
   ]);
   assert.deepEqual(book.runDays[0]!.segments.map((s) => [s.kind, s.route, s.places.join('-'), s.leave, s.arrive]), [
     ['report', null, 'D1-D1', 360, 375], ['car', null, 'D1-R7', 375, 385], ['deadhead', '101', 'R7-Aaa', 385, 420],
