@@ -106,8 +106,8 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .scale ol { position: relative; margin-top: .35rem; }
 .scale li { display: flex; height: 3.1rem; padding-bottom: .2rem; }
 .scale li > i { flex: none; }
-/* Out of view sideways, a box waits blurred at the edge of its row until the timeline reaches its time. */
-.run { position: sticky; left: .25rem; right: .25rem; flex: none; height: 100%; width: max-content; display: flex; flex-direction: column; justify-content: center; padding: 0 .4rem; border-radius: 4px; background: var(--run); text-decoration: none; white-space: nowrap; font: 500 .85rem/1.25 var(--condensed); font-variant-numeric: tabular-nums; scroll-margin: 2.5rem 1rem 1rem; }
+/* A box always stays at its start time. It is blurred while it does not fit in the time on the screen. */
+.run { flex: none; height: 100%; width: max-content; display: flex; flex-direction: column; justify-content: center; padding: 0 .4rem; border-radius: 4px; background: var(--run); text-decoration: none; white-space: nowrap; font: 500 .85rem/1.25 var(--condensed); font-variant-numeric: tabular-nums; scroll-margin: 2.5rem 1rem 1rem; }
 .run.xb { background: var(--xb); }
 .run.open { background: var(--open); color: #fff; }
 .run:hover { filter: brightness(1.06) saturate(1.2); }

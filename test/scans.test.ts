@@ -51,6 +51,19 @@ test('reads a mark-up', () => {
   assert.deepEqual(read.openRuns, [{ run: 22, fromDivision: 1, toDivision: 2, start: 1008, end: 1493 }]);
 });
 
+test('reads a mark-up with 24-hour times', () => {
+  const show = (y: number, code: string, start: string, end: string) => line(y, [34, 'Sample'], [171, 'Bo'], [1187, start], [1443, code], [1613, 'div01'], [1922, end]);
+  const runs: MarkupPage = { ...open, lines: open.lines.with(3, line(400, [293, '22'], [377, 'div01'], [824, '16:48'], [1102, '00:53'], [1278, 'div02'])) };
+  const read = parseMarkup([rotation([show(400, 'D1WP1', '5:15', '17:35'), show(450, 'D1WP2', '13:00', '0:30')]), runs]);
+  assert.deepEqual(read.issues, []);
+  assert.deepEqual(read.showUps.map((s) => [s.status, s.start, s.end]), [['show_up', 315, 1055], ['show_up', 780, 1470]]);
+  assert.deepEqual(read.openRuns, [{ run: 22, fromDivision: 1, toDivision: 2, start: 1008, end: 1493 }]);
+
+  const mixed = parseMarkup([rotation([show(400, 'D1WP1', '5:15a', '5:35p'), show(450, 'D1WP2', '7:00', '19:00')]), open]);
+  assert.deepEqual(mixed.showUps.map((s) => [s.start, s.end]), [[315, 1055], [420, 1140]]);
+  assert.deepEqual(mixed.issues.map((i) => [i.severity, i.message]), [['review', '7:00 has no a or p, so it was read as a 24-hour time']]);
+});
+
 test('flags a mark-up that does not add up', () => {
   const messages = (pages: MarkupPage[]) => parseMarkup(pages).issues.map((i) => i.message).join('\n');
   assert.match(messages([rotation(ROWS, 'Monday')]), /not a Mon/);

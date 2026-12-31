@@ -108,7 +108,7 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
     const rowHeight = (list.current!.firstElementChild as HTMLElement).offsetHeight;
     return { pixels, rowHeight, left: from + scrollLeft / pixels, right: from + (scrollLeft + clientWidth) / pixels, row: Math.min(Math.round(scrollTop / rowHeight), runs.length - 1) };
   };
-  /** Only runs whose box fits in the time on the screen are clear. The others wait at the edge of their row, blurred. */
+  /** Only runs whose box fits in the time on the screen are clear. */
   const mark = () => {
     const { left, right, pixels } = view();
     const rows = [...list.current!.children] as HTMLElement[];
@@ -123,11 +123,12 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
     rest.current.own = behavior === 'smooth';
     s.scrollTo({ left, top, behavior });
   };
-  /** Moves the scale to the runs on the screen, unless the first of them already has its place in the left half. */
+  /** Moves the scale to the first row, but only if no clear box is on the screen: otherwise the timeline stays where it is. */
   const showTime = (behavior: ScrollBehavior) => {
-    const { left, right, row, pixels } = view();
-    const { start } = runs[row]!;
-    if (start < left || start > (left + right) / 2) scrollTo({ left: (start - from) * pixels - 8 }, behavior);
+    const { left, right, row, pixels, rowHeight } = view();
+    const rows = Math.max(1, Math.floor((scroller.current!.clientHeight - scroller.current!.querySelector<HTMLElement>('.axis')!.offsetHeight) / rowHeight));
+    if (runs.slice(row, row + rows).some((r) => r.start >= left && r.start + BOX <= right)) return;
+    scrollTo({ left: (runs[row]!.start - from) * pixels - 8 }, behavior);
   };
   /** Moves the rows to the first run in the time on the screen. */
   const showRuns = (behavior: ScrollBehavior) => {
@@ -142,7 +143,7 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
     const { own } = r;
     Object.assign(r, { top: s.scrollTop, left: s.scrollLeft, own: false });
     if (own || (down < 2 && aside < 2)) return;
-    // Whichever way the person scrolled, the other direction follows.
+    // After moving sideways the rows follow to the runs of that time.
     (aside > down ? showRuns : showTime)(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
   };
   const wait = () => {

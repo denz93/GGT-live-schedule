@@ -63,6 +63,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Known sample: Sunday 2026-12-20, printed the evening before.
 - The coordinator provides it every day as a scan (Decided). It is an image with no text, so it needs OCR and a check by a person.
 - Tested: `tesseract.js` read all times, run numbers and codes on the sample correctly, in about 4 seconds for 3 pages. It made small name errors, such as a capital I read as a lowercase l.
+- Times can be printed with a letter (`437a`, `7:00a`) or in 24-hour notation (`13:00`, `23:00`). Read both (Decided). In 24-hour notation, an end that is earlier than the start is after midnight. In a mark-up that also uses letters, a time such as `7:00` is flagged for review, because its letter may have been missed. No 24-hour sample has been read yet.
 - "Rotation list result", one page per division: driver, show-up time, show-up code, end time, or OFF.
 - "Workdays to Cover": the open runs, with start and end.
 - An open run may be missing from the runbook (9881 in the sample). Show it with the mark-up's times and "no detail available".
@@ -116,6 +117,7 @@ Proposed:
 - Only the start time has a place on the timeline. A box begins there and is just wide enough for its text; its width says nothing about the end.
 - Each run has its own row, sorted by start time.
 - Only runs whose box fits completely in the part of the timeline on the screen are clear. The others are blurred and dimmed, and become clear smoothly when they come back into view.
+- A run box always stays at its start time on the timeline. It never slides along to stay in view.
 - The timeline is wide enough that runs starting a few minutes apart are easy to tell apart.
 - The day navigation and the filters stay at the bottom of the screen and never cover the runs.
 - Clicking a box opens the detail: the summary, then only the routes, layovers and breaks with their times. No places, trips or blocks.
@@ -124,7 +126,7 @@ Proposed:
 Proposed:
 - Make open runs stand out, with an "open only" filter.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
-- A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. Scrolling it sideways also brings up the rows of the runs in that time, and scrolling down the rows moves it to their start times, each once the scrolling stops. A blurred box waits at the edge of its row.
+- A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. Scrolling it sideways also brings up the rows of the runs in that time, once the scrolling stops. Scrolling down the rows leaves the timeline where it is, unless that leaves no clear run on the screen: then it moves to the start of the first row.
 - Runs that have started have a paler box, with text as clear as the others, so that they do not look out of view.
 - A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as bringing a bus to the yard, is not listed.
 - The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over an hour old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
@@ -149,6 +151,7 @@ Proposed:
 ### 4. Personal view (Decided)
 - Preferences stay in the browser's local storage.
 - The driver sees a personal calendar: days off, hold-down, show-up times.
+- The calendar tab is switched off for now (`MY_CALENDAR` in `web/src/app.tsx`). The owner decides later what to do with it.
 
 Proposed:
 - For each day the mark-up wins, then the hold-down list in effect, then the bid result.
