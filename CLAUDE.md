@@ -206,6 +206,7 @@ Proposed:
 - The points: the site uses the District's information and only shows it in another way, without altering it; and reading PDF files can lead to errors, so drivers use the site at their own risk; and the site is only for Golden Gate Transit employees in the Bus Division and must not be shared with outsiders; and possible runs are the site's own estimate, while the dispatcher decides. The wording is formal.
 - A driver who does not agree sees a screen that says they cannot use the site, with a button to open the agreement again.
 - The text appears letter by letter, so that drivers read it.
+- A progress bar, not text, shows which point the driver is at. It has one part for each point.
 
 Proposed (`web/src/agreement.tsx`):
 - It comes after the login, once for each driver on each device. The answer stays in the browser, also after logout, and is not sent to the server. The coordinator is not asked.

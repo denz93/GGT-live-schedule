@@ -61,7 +61,10 @@ function Point({ number, onAgree, onRefuse }: { number: number; onAgree: () => v
   return (
     <section>
       <Title>User agreement</Title>
-      <p className="sub">Point {number + 1} of {POINTS.length}. Please read and agree to continue.</p>
+      <div className="steps" role="progressbar" aria-label="Progress" aria-valuemin={1} aria-valuemax={POINTS.length} aria-valuenow={number + 1} aria-valuetext={`Point ${number + 1} of ${POINTS.length}`}>
+        {POINTS.map((_, i) => <i key={i} className={i <= number ? 'full' : undefined} />)}
+      </div>
+      <p className="sub">Please read and agree to continue.</p>
       {/* The rest is there from the start but cannot be seen, so that no line jumps and a screen reader gets all of it. */}
       <p className="point">{text.slice(0, typed)}<span>{text.slice(typed)}</span></p>
       <button type="button" className="main" disabled={!done} onClick={onAgree}>I agree</button>
