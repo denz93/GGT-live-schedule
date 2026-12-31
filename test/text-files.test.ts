@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { groupLines, type TextLine } from '../src/import/pdf-text.ts';
-import { parseRunbook } from '../src/import/runbook.ts';
+import { parseHolidays, parseRosters, parseRunbook } from '../src/import/runbook.ts';
+import type { Holiday, Issue } from '../src/import/types.ts';
 import { parseSeniorityList } from '../src/import/seniority.ts';
 
 type Item = [x: number, text: string];
@@ -96,6 +97,85 @@ test('ignores remarks beside trips, and a clipped first letter in the page headi
   assert.deepEqual(book.issues, []);
   assert.equal(book.bookCode, '27-TST');
   assert.deepEqual(book.runDays, plain.runDays);
+});
+
+/** Prints page columns larger, as the April 2026 book does. */
+const larger = (lines: TextLine[]) => lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, x: i.x * 1.273, width: i.width * 1.273 })) }));
+
+test('reads a book printed at another size, with letters clipped and a code only on the title page', () => {
+  const plain = parseRunbook([title, duty(WEEK), runPage(1, RUN_7), runPage(2, RUN_51)]);
+  const clipped = RUN_7.map((r): Item[] => r.map(([x, t]) => [x, t.replace('DRIVER OFF', 'RIVER OFF')]));
+  const pages = [runPage(1, clipped), runPage(2, RUN_51)].map((p) => larger(p).map((l) => ({ ...l, text: l.text.replace('27-TST', 'ggt') })));
+  const book = parseRunbook([page(1, [[[30, 'RUN BOOK No. 27-TST']]]), title, duty(WEEK), ...pages]);
+  assert.deepEqual(book.issues, []);
+  assert.equal(book.bookCode, '27-TST');
+  assert.deepEqual(book.runDays, plain.runDays);
+});
+
+test('reads the other forms of a run line', () => {
+  const run: Item[][] = [
+    [[7, '7'], [68, 'MONDAY THROUGH FRIDAY EXCEPT HOLIDAY'], [650, 'ON DUTY TIME'], [754, '6h00']],
+    [[109, 'Rpt'], [177, 'D1-D1'], [427, '600a'], [468, '615a']],
+    [[618, '@6:47am Block #901 has 1 DHP D1-'], [755, 'R7']],
+    [[38, '901'], [68, 'TAXI'], [141, '901'], [177, 'D1-R7'], [427, '615a'], [468, '625a'], [516, '0h10']],
+    [[614, '@625am Block #1001 has 2 DHP'], [744, 'R7'], [752, '-D2'], [744, 'R7'], [752, '-D2']],
+    [[38, '1001'], [71, '101'], [109, 'DH'], [135, '10123'], [177, 'R7-Aaa'], [427, '625a'], [468, '700a'], [516, '0h35']],
+    [[68, 'DHP'], [177, 'Rte72: Aaa(735a)-D1(825a), WAIT, Rte50: R1(837a)-R7(847a)'], [427, '735a'], [468, '847a'], [516, '1h12']],
+    [[68, 'DHCar'], [177, 'R7-D1'], [427, '850a'], [468, '900a'], [516, '0h10'], [564, '6h00']],
+    [[68, 'PtTime'], [177, 'D1-D1'], [427, '900a'], [468, '1200p'], [516, '3h00'], [564, '0h00']],
+    [[516, '2h07'], [564, '8h00'], [617, '100.00'], [665, '200.00'], [713, '300.00'], [760, '400.10']],
+  ];
+  const book = parseRunbook([title, duty(WEEK), runPage(1, run)]);
+  assert.deepEqual(book.issues.map((i) => [i.severity, i.message.split(':')[0]!.slice(0, 30)]), [
+    ['review', 'Deadhead has the trip number 1'], ['review', '"PtTime" is stored as duties a'], ['review', 'Printed driving total differs '],
+  ]);
+  assert.deepEqual(book.runDays[0]!.segments.map((s) => [s.kind, s.route, s.places.join('-'), s.leave, s.arrive]), [
+    ['report', null, 'D1-D1', 360, 375], ['car', null, 'D1-R7', 375, 385], ['deadhead', '101', 'R7-Aaa', 385, 420],
+    ['ride', '72', 'Aaa-D1', 455, 505], ['ride', '50', 'R1-R7', 517, 527], ['car', null, 'R7-D1', 530, 540], ['das', null, 'D1-D1', 540, 720],
+  ]);
+  const wrongRide = run.map((r): Item[] => r.map(([x, t]) => [x, t.replace('R7(847a)', 'R7(846a)')]));
+  assert.match(errors([title, duty(WEEK), runPage(1, wrongRide)]), /Trip of run 7 not understood/);
+  const unknown = run.map((r): Item[] => r.map(([x, t]) => [x, t.replace('TAXI', 'BOAT')]));
+  assert.match(errors([title, duty(WEEK), runPage(1, unknown)]), /Trip of run 7 not understood/);
+});
+
+test('takes the holiday service from its words, not from the letter before them', () => {
+  const issues: Issue[] = [];
+  const table = (rows: Item[][]) => page(1, [[[50, 'HOLIDAY'], [250, 'DATE HOLIDAY IS OBSERVED'], [450, 'SERVICE LEVEL OPERATED']], ...rows]);
+  const read = parseHolidays([
+    table([
+      [[50, 'First Day'], [250, 'Monday, March 1, 2027'], [450, 'B. Sunday/ Holiday']],
+      [[50, 'Second Day'], [250, 'Tuesday, March 2, 2027'], [450, 'Weekday (Working)']],
+      [[50, 'Third Day'], [250, 'Wednesday, March 3, 2027'], [450, 'A. Weekday']],
+    ]),
+    page(2, [[[50, 'DATE'], [250, 'DATE (REGULAR WORKDAY)'], [450, 'SERVICE LEVEL OPERATED']], [[50, 'Day After'], [250, 'Thursday, March 4, 2027'], [450, 'Sunday Schedule']]]),
+  ], issues);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(read.map((h) => h.service), ['sunday', 'weekday', 'weekday', 'sunday']);
+
+  parseHolidays([table([[[50, 'First Day'], [250, 'Tuesday, March 1, 2027'], [450, 'A. Sunday/ Holiday']], [[50, 'Second Day'], [250, 'Tuesday, March 2, 2027'], [450, 'C. Special']]])], issues);
+  assert.equal(issues.length, 2, 'a wrong weekday and an unknown service are errors');
+});
+
+test('reads a duty break down with the pay before the holidays, duties as assigned, and a wrong year', () => {
+  const holidays: Holiday[] = [{ date: '2027-03-01', name: 'First Day', service: 'sunday' }, { date: '2027-03-04', name: 'Day After', service: 'sunday' }];
+  const issues: Issue[] = [];
+  const at = (cells: string[]): Item[] => cells.map((c, i) => [70 + i * 45, c]);
+  const read = parseRosters([page(2, [
+    [[300, 'DUTY BREAK DOWN']],
+    [[565, '3/4/2027']],
+    [...at(['DUTY', 'Sun', 'Mon', 'Tue', 'Wed', 'Thur', 'Fri', 'Sat', 'Working Hours', 'Weekly Pay']), [520, '03/01/28']],
+    at(['7', 'OFF', '7', '7', '7', '7', '7', 'OFF', '40h00', '$1,000.00', '7', 'DAS']),
+  ])], issues, holidays);
+  assert.deepEqual(issues.map((i) => i.severity), ['review']);
+  assert.deepEqual(read[0]!.week, [null, 7, 7, 7, 7, 7, null]);
+  assert.deepEqual(read[0]!.holidays, [{ date: '2027-03-01', run: 7 }], 'the book gives no run for duties as assigned');
+});
+
+test('a run that its own roster does not work is for review, not an error', () => {
+  const saturday = RUN_7.map((r, i): Item[] => (i === 0 ? [[7, '7'], [68, 'SATURDAY EXCEPT HOLIDAY'], [650, 'ON DUTY TIME'], [754, '2h20']] : r));
+  const book = parseRunbook([title, duty(WEEK), runPage(1, RUN_7), runPage(2, saturday)]);
+  assert.deepEqual(book.issues.map((i) => [i.severity, i.where]), [['review', 'run 7/saturday']]);
 });
 
 const seniority = (rows: Item[][]) => page(1, [[[225, 'FULL‐TIME SENIORITY LIST']], [[215, 'Signup Effective: January 3, 2027']], ...rows, [[50, 'Revised: 12/28/2026']]]);
