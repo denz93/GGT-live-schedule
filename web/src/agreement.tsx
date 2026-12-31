@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePreference, type Session } from './session.ts';
 
 const POINTS = [
-  'This website uses information that the District posts for its drivers, and shows it in a different way so that it is easier to understand. It does not alter or manipulate that information in any way.',
-  'The information is read from PDF files by software, and that can lead to errors. Use this website at your own risk.',
+  'This website presents information that the District makes available to its drivers, in a different format that is intended to be easier to understand. It does not alter or manipulate that information in any way.',
+  'The information is extracted from PDF files by software, and this process may introduce errors. You use this website at your own risk.',
+  'This website is intended solely for Golden Gate Transit employees in the Bus Division. You may not share it, or any information on it, with anyone outside that group.',
+  'Possible run assignments shown on this website are estimates made by the website itself. The dispatcher makes all final assignments.',
 ];
 /** Raise this when the meaning of a point changes, so that every driver is asked again. */
 const VERSION = 1;
@@ -25,9 +27,9 @@ export function Agreement({ session, onLogout, children }: { session: Session; o
       {current ? (
         <section>
           <Title>You cannot use this website</Title>
-          <p>You did not agree to the agreement. This website is only for drivers who agree to every point.</p>
-          <p>If you change your mind, you can open the agreement again.</p>
-          <button type="button" className="main" onClick={() => { setPoint(0); setDecision(null); }}>Open the agreement again</button>
+          <p>You did not accept the user agreement. Access is limited to drivers who agree to every point.</p>
+          <p>If you change your mind, you may review the agreement again.</p>
+          <button type="button" className="main" onClick={() => { setPoint(0); setDecision(null); }}>Review the agreement again</button>
           <button type="button" className="quiet" onClick={onLogout}>Log out</button>
         </section>
       ) : (
@@ -58,8 +60,8 @@ function Point({ number, onAgree, onRefuse }: { number: number; onAgree: () => v
 
   return (
     <section>
-      <Title>Before you start</Title>
-      <p className="sub">Point {number + 1} of {POINTS.length}. Please read it and agree to go on.</p>
+      <Title>User agreement</Title>
+      <p className="sub">Point {number + 1} of {POINTS.length}. Please read and agree to continue.</p>
       {/* The rest is there from the start but cannot be seen, so that no line jumps and a screen reader gets all of it. */}
       <p className="point">{text.slice(0, typed)}<span>{text.slice(typed)}</span></p>
       <button type="button" className="main" disabled={!done} onClick={onAgree}>I agree</button>
