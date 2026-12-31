@@ -1,12 +1,12 @@
-/** How long the server needs for a file: reading a scan, reading a file with real text, and storing that one. */
+/** What takes long: reading a scan or a file with real text on this device, and sending what was read. */
 export type Work = 'scan' | 'text' | 'store';
 
 /** Milliseconds per byte that this browser saw before. The time grows with the size, for both kinds of scan alike. */
 export type Speeds = Partial<Record<Work, number>>;
 
-/** Before the first upload: a guess from a test computer, about three times slower on the server. It has not been measured there. */
-const FIRST: Record<Work, number> = { scan: 0.03, text: 0.008, store: 0.012 };
-/** The way to the server and back, and its start, take time for small files too. */
+/** Before the first upload: a guess from a test computer, about three times slower on a phone. The first scan also downloads the text reader. */
+const FIRST: Record<Work, number> = { scan: 0.035, text: 0.004, store: 0.012 };
+/** Small files take a moment too. */
 const LEAST = 3000;
 
 export const expected = (work: Work, bytes: number, speeds: Speeds) => Math.max(LEAST, bytes * (speeds[work] ?? FIRST[work]));

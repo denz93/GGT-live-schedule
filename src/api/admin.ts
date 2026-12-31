@@ -1,62 +1,74 @@
-import { createHash } from 'node:crypto';
-import type { ClientBase } from 'pg';
 import { migrate } from '../import/db.ts';
-import { effectiveDateOf, loadExtracted } from '../import/load.ts';
-import type { Extracted } from '../import/types.ts';
-import { requireCoordinator } from './auth.ts';
+import type { Board, BoardEntry, Issue, Markup, OpenRun, ShowUp } from '../import/types.ts';
+import { requireCoordinator, requireSession } from './auth.ts';
 import { ApiError, isIsoDate, readJson, type Handler } from './http.ts';
 import { withDb } from './pool.ts';
-import { checkScan } from './scan-input.ts';
-import type { LoadedFile, NameMatch, ReviewIssue, Signup } from './types.ts';
-
-const SHA256 = /^[0-9a-f]{64}$/;
-
-/** What loading a confirmed file answers. */
-export interface LoadAnswer { created: boolean; kind: Extracted['kind']; day: string; issues: ReviewIssue[] }
-
-export async function store(db: ClientBase, data: Extracted, sha256: string): Promise<LoadAnswer> {
-  const result = await loadExtracted(db, data, sha256, { confirm: true });
-  const issues = await db.query<ReviewIssue>(
-    `SELECT location AS "where", message, 'review' AS severity FROM import_issue WHERE source_file_id = $1 ORDER BY seq`, [result.sourceFileId]);
-  return { created: result.created, kind: data.kind, day: effectiveDateOf(data), issues: issues.rows };
-}
+import type { LoadedFile, NameMatch, Status } from './types.ts';
 
 /**
- * Stores a scan after the coordinator corrected and confirmed it. The stored fingerprint covers the PDF and the
- * corrections: sending the same thing twice changes nothing, and a later correction of the same PDF is a new version.
+ * What is loaded. Every driver can see it, to know whether a file is still needed. Only the coordinator sees who sent
+ * a file, and which other versions drivers have sent.
  */
-export const confirmScan: Handler = async (request) => {
-  requireCoordinator(request);
-  const body = await readJson(request);
-  if (typeof body.sha256 !== 'string' || !SHA256.test(body.sha256)) throw new ApiError(400, 'Upload the scan first.');
-  const data = checkScan(body.data);
-  const sha256 = createHash('sha256').update(body.sha256).update(JSON.stringify(data)).digest('hex');
+export const status: Handler = async (request): Promise<Status> => {
+  const forCoordinator = requireSession(request).role === 'coordinator';
   return withDb(async (db) => {
-    // Drivers would never see it, because everything belongs to a shake-up.
-    const day = effectiveDateOf(data);
-    if (!(await db.query('SELECT FROM signup_on($1)', [day])).rowCount) {
-      throw new ApiError(422, `No shake-up covers ${day}. Check the date, or upload the runbook of that shake-up first.`);
-    }
-    const answer = await store(db, data, sha256);
-    // Confirming an earlier version again must bring it back, so it becomes the newest one.
-    if (!answer.created) await db.query('UPDATE source_file SET confirmed_at = now() WHERE sha256 = $1', [sha256]);
-    return answer;
-  });
-};
-
-export const status: Handler = async (request) => {
-  requireCoordinator(request);
-  return withDb(async (db) => {
-    const ready = (await db.query(`SELECT to_regclass('signup_end') IS NOT NULL AS ready`)).rows[0].ready as boolean;
-    if (!ready) return { ready, files: [], signups: [] };
-    const files = await db.query<Omit<LoadedFile, 'confirmedAt'> & { at: Date }>(
-      `SELECT DISTINCT ON (kind, effective_date) kind, effective_date::text AS day, confirmed_at AS at, p.start_date::text AS signup
-       FROM source_file LEFT JOIN signup_on(effective_date) p ON true WHERE confirmed_at IS NOT NULL ORDER BY kind, effective_date DESC, confirmed_at DESC`);
-    const signups = await db.query<Signup & { entered: boolean }>(
+    const ready = (await db.query(`SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('source_file') AND attname = 'made_from') AS ready`)).rows[0].ready as boolean;
+    if (!ready) return { ready, files: [], waiting: [], signups: [] };
+    const list = async (which: string) => (await db.query<Omit<LoadedFile, 'at'> & { at: Date }>(
+      `SELECT f.id, f.kind, f.effective_date::text AS day, coalesce(f.confirmed_at, f.imported_at) AS at, f.checked, d.name AS by, p.start_date::text AS signup,
+         (SELECT count(*)::int FROM import_issue i WHERE i.source_file_id = f.id) AS points
+       FROM (${which}) f LEFT JOIN signup_on(f.effective_date) p ON true LEFT JOIN driver d ON d.id = f.uploaded_by`,
+    )).rows.map(({ at, by, ...f }): LoadedFile => ({ ...f, at: at.toISOString(), ...(forCoordinator ? { by } : {}) }));
+    const files = await list(`SELECT DISTINCT ON (kind, effective_date) * FROM source_file WHERE confirmed_at IS NOT NULL ORDER BY kind, effective_date DESC, confirmed_at DESC, id DESC`);
+    const waiting = forCoordinator ? await list(`SELECT * FROM source_file WHERE confirmed_at IS NULL AND NOT checked ORDER BY imported_at DESC LIMIT 30`) : [];
+    const signups = await db.query<Status['signups'][number]>(
       `SELECT p.start_date::text AS start, p.end_date::text AS "end", EXISTS (SELECT FROM signup_end e WHERE e.start_date = p.start_date AND e.end_date = p.end_date) AS entered
        FROM (SELECT DISTINCT effective_date AS day FROM source_file WHERE kind IN ('runbook', 'seniority') AND confirmed_at IS NOT NULL) s, signup_on(s.day) p
        ORDER BY 1 DESC`);
-    return { ready, signups: signups.rows, files: files.rows.map(({ at, ...f }) => ({ ...f, confirmedAt: at.toISOString() })) };
+    return { ready, files, waiting, signups: signups.rows };
+  });
+};
+
+const fileId = (value: unknown) => {
+  if (typeof value !== 'string' || !/^\d{1,18}$/.test(value)) throw new ApiError(400, 'Choose a file.');
+  return value;
+};
+
+/** A stored scan as it was read, for the coordinator to correct. The corrected one is sent to `upload` like a new scan. */
+export const openFile: Handler = async (request, url): Promise<{ sha256: string; data: Markup | Board }> => {
+  requireCoordinator(request);
+  const id = fileId(url.searchParams.get('id'));
+  return withDb(async (db) => {
+    const file = (await db.query<{ sha256: string; kind: string; day: string }>('SELECT sha256, kind, effective_date::text AS day FROM source_file WHERE id = $1', [id])).rows[0];
+    if (file?.kind !== 'markup' && file?.kind !== 'board') throw new ApiError(404, 'There is no such mark-up or hold-down list.');
+    const issues = (await db.query<Issue>(`SELECT 'review' AS severity, location AS "where", message FROM import_issue WHERE source_file_id = $1 ORDER BY seq`, [id])).rows;
+    if (file.kind === 'markup') {
+      const showUps = await db.query<ShowUp>(
+        `SELECT division, position, section, printed_name AS name, status, code, start_min AS start, end_min AS "end" FROM show_up WHERE source_file_id = $1 ORDER BY division, position`, [id]);
+      const openRuns = await db.query<OpenRun>(
+        `SELECT run_no AS run, from_division AS "fromDivision", to_division AS "toDivision", start_min AS start, end_min AS "end" FROM open_run WHERE source_file_id = $1 ORDER BY from_division, start_min, run_no`, [id]);
+      return { sha256: file.sha256, data: { kind: 'markup', serviceDate: file.day, showUps: showUps.rows, openRuns: openRuns.rows, issues } };
+    }
+    const entries = await db.query<BoardEntry>(
+      `SELECT division, night_board AS "nightBoard", position, printed_name AS name, days_off AS "daysOff", state AS status, hold_down_run AS "holdDownRun",
+         other_division AS "otherDivision", until_date::text AS until, until_further_notice AS "untilFurtherNotice"
+       FROM board_status WHERE source_file_id = $1 ORDER BY division, night_board, position`, [id]);
+    return { sha256: file.sha256, data: { kind: 'board', listDate: file.day, entries: entries.rows, issues } };
+  });
+};
+
+/**
+ * Approves a version that a driver sent, or takes a version away from drivers. The one before it then counts again.
+ * Nothing is deleted, and sending a removed file again does not bring it back, unless the coordinator does it.
+ */
+export const decideFile: Handler = async (request) => {
+  requireCoordinator(request);
+  const { id, action } = await readJson(request, 2000);
+  if (action !== 'approve' && action !== 'remove') throw new ApiError(400, 'Approve or remove?');
+  return withDb(async (db) => {
+    const changed = await db.query('UPDATE source_file SET checked = true, confirmed_at = CASE WHEN $2 THEN clock_timestamp() END WHERE id = $1', [fileId(id), action === 'approve']);
+    if (!changed.rowCount) throw new ApiError(404, 'This file is gone. Reload the page.');
+    return { ok: true };
   });
 };
 

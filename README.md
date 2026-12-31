@@ -60,11 +60,13 @@ The service worker, which lets the site open without a connection, is only part 
    - `DATABASE_URL`: the address of the database
    - `DATABASE_CA_CERT`: the text of the database provider's CA certificate
    - `TOKEN_SECRET`: random text of at least 32 characters
-   - `COORDINATOR_PASSWORD`: at least 16 characters, for the person who uploads files
+   - `COORDINATOR_PASSWORD`: at least 16 characters, for the person who checks and corrects files
 3. Deploy again, because new values only count from the next deploy.
 4. On GitHub, under Settings > Pages, choose **GitHub Actions** as the source. Under Settings > Secrets and variables > Actions > Variables, add `API_URL` with the address of the Netlify project, such as `https://example.netlify.app`.
 5. Under Actions, run **Publish site**. After that it runs by itself when the site changes.
-6. Open the site, choose **Coordinator login**, and on the Upload page set up the database. Then upload the runbook, the seniority list, the hold-down list and the mark-up. Loading files from a computer, as above, is not needed then.
+6. Open the site, choose **Coordinator login**, and on the Upload page set up the database. Then upload the runbook, the seniority list, the hold-down list and the mark-up. Loading files from a computer, as above, is not needed then. After that, every driver can upload new files.
+
+After an update that changes the tables, the coordinator opens the Upload page once and presses **Set up**. The rest of the site works meanwhile.
 
 ## Tests
 

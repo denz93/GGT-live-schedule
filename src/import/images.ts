@@ -1,4 +1,3 @@
-import { deflateSync, crc32 } from 'node:zlib';
 import { ImageKind, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { openPdf } from './pdf-text.ts';
 
@@ -170,24 +169,11 @@ export function findRules(image: Gray, axis: 'rows' | 'columns', from: number, t
   return rules;
 }
 
-export function encodePng(image: Gray): Buffer {
-  const { width, height, data } = image;
-  const raw = Buffer.alloc((width + 1) * height);
-  for (let y = 0; y < height; y++) raw.set(data.subarray(y * width, (y + 1) * width), y * (width + 1) + 1);
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 0, 0, 0, 0], 8);
-  const chunk = (type: string, body: Buffer) => {
-    const out = Buffer.alloc(body.length + 12);
-    out.writeUInt32BE(body.length, 0);
-    out.write(type, 4, 'latin1');
-    body.copy(out, 8);
-    out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
-    return out;
-  };
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
-  ]);
+/** The picture as a PGM file: a short header, then the pixels. The text reader takes it in Node and in the browser alike. */
+export function encodePgm(image: Gray): Uint8Array {
+  const header = new TextEncoder().encode(`P5\n${image.width} ${image.height}\n255\n`);
+  const out = new Uint8Array(header.length + image.data.length);
+  out.set(header);
+  out.set(image.data, header.length);
+  return out;
 }

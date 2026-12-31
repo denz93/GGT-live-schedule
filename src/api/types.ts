@@ -34,6 +34,11 @@ export interface Day {
   signup: Signup | null;
   /** When the mark-up of this day was confirmed; null when there is none. */
   markupConfirmedAt: string | null;
+  /**
+   * Set while the mark-up is as a driver uploaded it and the coordinator has not checked it: the number of points that
+   * should be compared with the paper. Answers from before drivers could upload do not have it.
+   */
+  markupUnchecked?: number | null;
   runs: Run[];
   showUps: ShowUpRow[];
 }
@@ -107,6 +112,37 @@ export interface Plan {
 
 export interface ReviewIssue { where: string; message: string; severity: 'error' | 'review' }
 
-export interface LoadedFile { kind: 'runbook' | 'seniority' | 'markup' | 'board'; day: string; /** Start of the shake-up it belongs to. */ signup: string | null; confirmedAt: string }
+export interface LoadedFile {
+  id: string;
+  kind: 'runbook' | 'seniority' | 'markup' | 'board';
+  day: string;
+  /** Start of the shake-up it belongs to. */
+  signup: string | null;
+  /** Since when drivers see it, or when it was sent if they do not. */
+  at: string;
+  checked: boolean;
+  /** How many points should be compared with the paper. */
+  points: number;
+  /** The driver who sent it. Only the coordinator gets this. */
+  by?: string | null;
+}
+
+export interface Status {
+  ready: boolean;
+  /** What drivers see now. */
+  files: LoadedFile[];
+  /** For the coordinator: other versions that drivers sent of files that were already checked. */
+  waiting: LoadedFile[];
+  signups: (Signup & { /** Whether the coordinator entered the last day. */ entered: boolean })[];
+}
+
+/** What sending a file answers. */
+export interface LoadAnswer {
+  /** `known`: this file was here before, so nothing changed. `waiting`: the coordinator had already checked another version. */
+  result: 'live' | 'known' | 'waiting';
+  kind: LoadedFile['kind'];
+  day: string;
+  issues: ReviewIssue[];
+}
 
 export interface NameMatch { key: string; printed: string; suggestedId: string | null }

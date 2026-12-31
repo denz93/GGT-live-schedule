@@ -31,6 +31,7 @@ export function App() {
   const [route, setRoute] = useState(readRoute);
   const change = (next: Session | null) => { saveSession(next); setSession(next); };
   const token = session?.token;
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -56,9 +57,8 @@ export function App() {
 
   if (!session) return <Login onLogin={change} />;
 
-  const tabs: [View, string][] = [['runs', 'Runs'], ['show-ups', 'Show-ups'], ['analysis', 'Analysis']];
-  if (session.role === 'coordinator') tabs.push(['upload', 'Upload']);
-  else if (MY_CALENDAR) tabs.push(['mine', 'My calendar']);
+  const tabs: [View, string][] = [['runs', 'Runs'], ['show-ups', 'Show-ups'], ['analysis', 'Analysis'], ['upload', 'Upload']];
+  if (session.role === 'driver' && MY_CALENDAR) tabs.push(['mine', 'My calendar']);
   const view = tabs.some(([v]) => v === route.view) ? route.view : 'runs';
 
   return (
@@ -78,7 +78,8 @@ export function App() {
         {view === 'show-ups' && <ShowUps session={session} date={route.date} selected={route.run} />}
         {view === 'analysis' && <Analysis session={session} />}
         {view === 'mine' && session.role === 'driver' && <MyCalendar session={session} date={route.date} />}
-        {view === 'upload' && <Upload session={session} />}
+        {/* An upload goes on, and corrections stay, while the person looks at another page. */}
+        {(view === 'upload' || uploading) && <div hidden={view !== 'upload'}><Upload session={session} onActive={setUploading} /></div>}
       </main>
     </div>
   );

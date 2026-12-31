@@ -6,8 +6,7 @@ import { serve } from '../src/api/http.ts';
 import { coordinatorLogin, driverLogin } from '../src/api/login.ts';
 import { closePool } from '../src/api/pool.ts';
 import { mainRoutes } from '../src/api/routes.ts';
-import type { Analysis, Day, Plan, RunDetail, Schedule } from '../src/api/types.ts';
-import { upload } from '../src/api/upload.ts';
+import type { Analysis, Day, Plan, RunDetail, Schedule, Status } from '../src/api/types.ts';
 import { connect } from '../src/import/db.ts';
 import { loadExtracted } from '../src/import/load.ts';
 import type { RunDay } from '../src/import/types.ts';
@@ -19,7 +18,7 @@ const SCHEMA = 'api_test';
 const PASSWORD = 'an-invented-password';
 let db: Client;
 
-const routes = { ...mainRoutes, 'POST /api/login': driverLogin, 'POST /api/coordinator/login': coordinatorLogin, 'POST /api/upload': upload };
+const routes = { ...mainRoutes, 'POST /api/login': driverLogin, 'POST /api/coordinator/login': coordinatorLogin };
 async function call<T = Record<string, any>>(method: string, path: string, more: { token?: string; body?: unknown; origin?: string } = {}) {
   const response = await serve(new Request(`http://api.test/api/${path}`, {
     method,
@@ -55,11 +54,11 @@ after(async () => {
 
 test('a new database is set up by the coordinator', options, async () => {
   const token = await coordinator();
-  assert.deepEqual((await call('GET', 'status', { token })).body, { ready: false, files: [], signups: [] });
+  assert.deepEqual((await call('GET', 'status', { token })).body, { ready: false, files: [], waiting: [], signups: [] });
   const early = await logIn('Sample Bo', 2);
   assert.equal(early.status, 503);
   assert.match(early.body.error, /not set up/);
-  assert.equal((await call('POST', 'setup', { token })).body.applied.length, 3);
+  assert.equal((await call('POST', 'setup', { token })).body.applied.length, 4);
   assert.equal((await call('POST', 'setup', { token })).body.applied.length, 0);
 
   await loadExtracted(db, {
@@ -112,14 +111,14 @@ test('the number of the list in effect and of the next one both count', options,
 
 test('nothing is shown without a login, and drivers cannot do what a coordinator does', options, async () => {
   const { token } = (await logIn('Sample Bo', 2)).body;
-  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'schedule', 'analysis', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names']) {
+  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'schedule', 'analysis', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names', 'file?id=1']) {
     assert.equal((await call('GET', path)).status, 401, path);
     assert.equal((await call('GET', path, { token: `${token}x` })).status, 401, path);
   }
   const [body, signature] = token.split('.');
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url').toString()), role: 'coordinator' })).toString('base64url');
   assert.equal((await call('GET', 'status', { token: `${forged}.${signature}` })).status, 401);
-  for (const [method, path] of [['GET', 'status'], ['GET', 'names'], ['POST', 'names'], ['POST', 'setup'], ['POST', 'signup-end'], ['POST', 'scan'], ['POST', 'upload']] as const) {
+  for (const [method, path] of [['GET', 'file?id=1'], ['POST', 'file'], ['GET', 'names'], ['POST', 'names'], ['POST', 'setup'], ['POST', 'signup-end']] as const) {
     assert.equal((await call(method, path, { token, ...(method === 'POST' ? { body: {} } : {}) })).status, 403, path);
   }
   assert.equal((await call('POST', 'coordinator/login', { body: { password: 'wrong' } })).status, 401);
@@ -145,14 +144,14 @@ test('a corrected mark-up shows up for drivers, and can be corrected again', opt
     showUps: [{ division: 1, section: 1, name: 'Sample Bo', status: 'show_up', code: 'D1WP1', start: 315, end: 1055, secret: 'x' }, { division: 2, section: 1, name: 'Sample, Bo Q', status: 'off' }],
     openRuns: [{ run: 7, fromDivision: 1, toDivision: 1, start: 310, end: 800 }, { run: 900, fromDivision: 2, toDivision: 2, start: 600, end: 900 }],
   };
-  const send = (data: unknown) => call('POST', 'scan', { token, body: { sha256: 'c'.repeat(64), data } });
+  const send = (data: unknown) => call('POST', 'upload', { token, body: { sha256: 'c'.repeat(64), data } });
   const broken = await send({ ...markup, openRuns: [{ ...markup.openRuns[0], end: 100 }] });
   assert.equal(broken.status, 422);
   assert.match(broken.body.error, /Open run 7/);
 
   const first = await send(markup);
-  assert.equal(first.body.created, true);
-  assert.equal((await send(markup)).body.created, false);
+  assert.equal(first.body.result, 'live');
+  assert.equal((await send(markup)).body.result, 'known');
   let shown = await day();
   assert.ok(shown.markupConfirmedAt);
   assert.deepEqual(shown.runs.filter((r) => r.open).map((r) => [r.run, r.start, r.onDuty, r.cost]), [[7, 310, 480, '40.50'], [900, 600, null, null]]);
@@ -175,7 +174,7 @@ test('the schedule to save has the same runs as each day, and names nobody', opt
   const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
   const markup = { kind: 'markup', serviceDate: at(3), openRuns: [{ run: 900, fromDivision: 2, toDivision: 2, start: 600, end: 900 }],
     showUps: [{ division: 1, section: 1, name: 'Sample Bo', status: 'off' }] };
-  assert.equal((await call('POST', 'scan', { token: await coordinator(), body: { sha256: 'f'.repeat(64), data: markup } })).status, 200);
+  assert.equal((await call('POST', 'upload', { token: await coordinator(), body: { sha256: 'f'.repeat(64), data: markup } })).status, 200);
   try {
     const saved = (await call<Schedule>('GET', 'schedule', { token })).body;
     assert.ok(!JSON.stringify(saved).includes('Sample'));
@@ -220,7 +219,7 @@ test('the analysis has every shake-up with a runbook, in its newest version', op
 test('a hold-down list fills the personal calendar once the name is matched', options, async () => {
   const token = await coordinator();
   const entry = { nightBoard: false, position: 1, until: null, untilFurtherNotice: true, otherDivision: null };
-  const sent = await call('POST', 'scan', { token, body: { sha256: 'd'.repeat(64), data: { kind: 'board', listDate: '2027-02-01', entries: [
+  const sent = await call('POST', 'upload', { token, body: { sha256: 'd'.repeat(64), data: { kind: 'board', listDate: '2027-02-01', entries: [
     { ...entry, division: 1, name: 'Sample, Bo Quincy', daysOff: null, status: 'other_division', otherDivision: 2, holdDownRun: null },
     { ...entry, division: 2, name: 'Sample, Bo Quincy', daysOff: 'WT', status: 'hold_down', holdDownRun: 8 },
   ] } } });
@@ -254,7 +253,7 @@ test('a last day entered by the coordinator ends a sign-up early', options, asyn
   assert.deepEqual((await call('GET', 'status', { token })).body.signups, [{ start: '2099-01-04', end: null, entered: false }, { start: '2020-01-05', end: '2027-02-02', entered: true }]);
   assert.equal((await at('2027-02-02')).runs.length, 3);
   assert.deepEqual([(await at('2027-02-03')).signup, (await at('2027-02-03')).runs], [null, []]);
-  const late = await call('POST', 'scan', { token, body: { sha256: 'e'.repeat(64), data: { kind: 'markup', serviceDate: '2027-02-03', showUps: [], openRuns: [] } } });
+  const late = await call('POST', 'upload', { token, body: { sha256: 'e'.repeat(64), data: { kind: 'markup', serviceDate: '2027-02-03', showUps: [], openRuns: [] } } });
   assert.equal(late.status, 422);
   assert.match(late.body.error, /No shake-up covers 2027-02-03/);
   assert.equal((await end('2020-01-05', '2027-01-31')).status, 200);
@@ -269,8 +268,106 @@ test('a last day entered by the coordinator ends a sign-up early', options, asyn
   assert.equal((await end('2020-01-12', '2020-02-04')).status, 404);
 });
 
-test('uploads that are not a readable PDF are refused', options, async () => {
+test('a file from any driver counts at once, and the same file again changes nothing', options, async () => {
   const token = await coordinator();
-  assert.equal((await call('POST', 'upload', { token, body: 'hello' })).status, 415);
-  assert.equal((await call('POST', 'upload', { token, body: '%PDF-1.4 but nothing else' })).status, 422);
+  const bo = (await logIn('Sample Bo', 2)).body.token as string;
+  const ann = (await logIn('Ann Example', 1)).body.token as string;
+  const date = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const markup = (more: object = {}) => ({ kind: 'markup', serviceDate: date, issues: [{ severity: 'review', where: 'page 1', message: 'Unclear value' }],
+    showUps: [{ division: 1, section: 1, name: 'Sample Bo', status: 'show_up', code: 'D1WP1', start: 315, end: 1055 }], openRuns: [{ run: 900, fromDivision: 2, toDivision: 2, start: 600, end: 900 }], ...more });
+  const send = async (who: string, sha: string, data: unknown) => (await call('POST', 'upload', { token: who, body: { sha256: sha.repeat(64), data } })).body.result;
+  const day = async () => (await call<Day>('GET', `day?date=${date}`, { token: bo })).body;
+  const status = async (who: string) => (await call<Status>('GET', 'status', { token: who })).body;
+  const openRuns = async () => (await day()).runs.filter((r) => r.open).map((r) => r.run);
+  try {
+    // At the same moment, and the second scan of the same paper is another PDF.
+    assert.deepEqual((await Promise.all([send(bo, '6', markup()), send(ann, '7', markup())])).sort(), ['known', 'live']);
+    assert.equal((await db.query('SELECT FROM source_file WHERE effective_date = $1', [date])).rowCount, 1);
+    assert.equal((await day()).markupUnchecked, 2, 'the unclear value, and the open run that is not in the book');
+
+    const mine = (await status(bo)).files.find((f) => f.day === date)!;
+    assert.deepEqual([mine.checked, 'by' in mine, (await status(bo)).waiting], [false, false, []], 'only the coordinator sees who sent a file');
+    const theirs = (await status(token)).files.find((f) => f.day === date)!;
+    assert.match(theirs.by!, /Sample Bo|Example Ann Marie/);
+
+    // The coordinator corrects it. Neither the same file nor another reading of it brings the mistake back.
+    const opened = (await call('GET', `file?id=${theirs.id}`, { token })).body;
+    assert.deepEqual([opened.data.openRuns, opened.data.showUps[0].name], [markup().openRuns, 'Sample Bo']);
+    const fixed = { ...opened.data, issues: [], openRuns: [{ ...opened.data.openRuns[0], run: 901 }] };
+    assert.equal((await call('POST', 'upload', { token, body: { sha256: opened.sha256, data: fixed } })).body.result, 'live');
+    assert.deepEqual([await openRuns(), (await day()).markupUnchecked], [[901], null]);
+    assert.equal(await send(ann, '6', markup()), 'known');
+    assert.equal(await send(ann, '8', markup({ openRuns: [] })), 'waiting');
+    assert.deepEqual(await openRuns(), [901]);
+
+    // The coordinator can take the other version, or take a version away again.
+    const { waiting } = await status(token);
+    assert.deepEqual(waiting.map((f) => [f.day, f.by]), [[date, 'Example Ann Marie']]);
+    const decide = (id: string, action: string) => call('POST', 'file', { token, body: { id, action } });
+    assert.equal((await decide(waiting[0]!.id, 'approve')).status, 200);
+    assert.deepEqual([await openRuns(), (await status(token)).waiting], [[], []]);
+    await decide(waiting[0]!.id, 'remove');
+    assert.deepEqual(await openRuns(), [901], 'the version before counts again');
+    assert.equal(await send(bo, '9', markup({ openRuns: [] })), 'known', 'a removed file does not come back');
+    assert.deepEqual(await openRuns(), [901]);
+  } finally {
+    await db.query('DELETE FROM source_file WHERE effective_date = $1', [date]);
+  }
+});
+
+test('a wrong date can be corrected, and then nothing stays on the wrong day', options, async () => {
+  const token = await coordinator();
+  const bo = (await logIn('Sample Bo', 2)).body.token as string;
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const markup = (serviceDate: string) => ({ kind: 'markup', serviceDate, showUps: [], openRuns: [{ run: 900, fromDivision: 2, toDivision: 2, start: 600, end: 900 }] });
+  try {
+    await call('POST', 'upload', { token: bo, body: { sha256: '6'.repeat(64), data: markup(at(4)) } });
+    const { id } = (await call<Status>('GET', 'status', { token })).body.files.find((f) => f.day === at(4))!;
+    const { sha256 } = (await call('GET', `file?id=${id}`, { token })).body;
+    await call('POST', 'upload', { token, body: { sha256, data: markup(at(5)) } });
+    const seen = async (date: string) => (await call<Day>('GET', `day?date=${date}`, { token: bo })).body.markupConfirmedAt !== null;
+    assert.deepEqual([await seen(at(4)), await seen(at(5))], [false, true]);
+  } finally {
+    await db.query('DELETE FROM source_file WHERE effective_date IN ($1, $2)', [at(4), at(5)]);
+  }
+});
+
+test('what a driver sends is checked as strictly as a file', options, async () => {
+  const token = await coordinator();
+  const bo = (await logIn('Sample Bo', 2)).body.token as string;
+  const send = (data: unknown, who = bo, sha = '6') => call('POST', 'upload', { token: who, body: { sha256: sha.repeat(64), data } });
+  const markup = { kind: 'markup', serviceDate: '2020-02-03', showUps: [], openRuns: [] };
+  const list = (effectiveDate: string, names: string[], more: object = {}) => ({ kind: 'seniority', effectiveDate, revisedDate: null, issues: [],
+    entries: names.map((name, i) => ({ seniority: i + 1, name, seniorityDate: '1998-01-02', bid: 1001 + i, daysOff: null, ...more })) });
+  const book = { kind: 'runbook', bookCode: 'NEW', effectiveDate: '2020-03-01', printed: null, issues: [], holidays: [], places: [{ code: 'Aaa', name: 'A Street' }],
+    rosters: [{ roster: 7, division: 1, groupRelief: false, week: [null, 7, 7, 7, 7, 7, null], holidays: [] }], runDays: [run(7, 'weekday', { end: 400, spread: 100, driving: 100 })] };
+  const refused = async (data: unknown, message: RegExp, status = 422) => {
+    const answer = await send(data);
+    assert.equal(answer.status, status, JSON.stringify(answer.body));
+    assert.match(answer.body.error, message);
+  };
+  assert.equal((await call('POST', 'upload', { token: bo, body: { data: markup } })).status, 400);
+  await refused('hello', /none of the four files/, 400);
+  await refused({ ...markup, serviceDate: '2098-02-03' }, /too far ahead/);
+  await refused({ ...markup, issues: [{ severity: 'error', where: 'page 1', message: 'Date not found' }] }, /Date not found/);
+  await refused(list('2020-03-01', ['Outsider Oz', 'Outsider Uz']), /very different/);
+  await refused(list('2020-03-01', ['Sample Bo']), /very different/);
+  await refused(list('2020-03-02', ['Example Ann Marie', 'Sample Bo']), /starts on a Sunday/);
+  await refused(list('2020-03-01', ['Example Ann Marie', 'Sample Bo'], { bid: 7 }), /Bid by two drivers/);
+  await refused({ ...book, runDays: [{ ...book.runDays[0], spread: 90 }] }, /Spread is 1h30/);
+  await refused({ ...book, runDays: [{ ...book.runDays[0], payRates: ['1', '2', '3', '4'] }] }, /Runs, line 1: not understood/);
+  await refused({ ...book, runDays: [book.runDays[0], book.runDays[0]] }, /listed twice/);
+  await refused({ ...book, rosters: [{ ...book.rosters[0], week: [null, 8, 7, 7, 7, 7, null] }] }, /which the book does not list/);
+  try {
+    assert.equal((await send(book)).body.result, 'live');
+    assert.equal((await send(list('2020-03-01', ['Example Ann Marie', 'Sample Bo']))).body.result, 'live');
+    assert.equal((await send(book)).body.result, 'known');
+    assert.equal((await send(book, token)).body.result, 'live', 'the coordinator confirms the file of a driver by sending it too');
+    // One driver cannot fill the database.
+    await db.query(`INSERT INTO source_file (kind, sha256, effective_date, checked, uploaded_by) SELECT 'board', lpad(n::text, 64, '0'), '2020-02-03', false, uploaded_by
+      FROM source_file, generate_series(1, 15) n WHERE kind = 'seniority' AND effective_date = '2020-03-01'`);
+    assert.equal((await send(markup, bo, '7')).status, 429);
+  } finally {
+    await db.query(`DELETE FROM source_file WHERE effective_date IN ('2020-02-03', '2020-03-01')`);
+  }
 });

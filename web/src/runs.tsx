@@ -91,6 +91,13 @@ export function SavedNote({ at, error, reload }: { at: string; error: string | n
   );
 }
 
+/** Says that the mark-up is as a driver uploaded it. */
+export function Unchecked({ day }: { day: Day }) {
+  const points = day.markupUnchecked;
+  if (typeof points !== 'number') return null;
+  return <p className="unchecked">A driver uploaded this mark-up and the coordinator has not checked it yet. {points > 0 && `${points === 1 ? '1 point was' : `${points} points were`} unclear. `}Compare it with the paper.</p>;
+}
+
 const SERVICE = { weekday: 'weekday', saturday: 'Saturday', sunday: 'Sunday and holiday' };
 
 const BlinkingLine = ({ w }: { w: string }) => <span className="blink late-in" aria-hidden="true"><Bone w={w} h=".75em" /></span>;
@@ -103,7 +110,7 @@ function DayNote({ day, saved, loading }: { day: Day | null; saved: boolean; loa
       {day.holiday && <strong>{day.holiday}. </strong>}
       {day.service && `${day.runs.length} runs, ${SERVICE[day.service]} service. `}
       {day.signup && `Shake-up from ${shortDate(day.signup.start)}${day.signup.end ? ` to ${shortDate(day.signup.end)}` : ''}. `}
-      {day.markupConfirmedAt ? `Mark-up confirmed ${moment(day.markupConfirmedAt)}.` : saved ? 'No mark-up in the saved copy, so no open runs.' : 'No mark-up yet, so no open runs.'}
+      {day.markupConfirmedAt ? `Mark-up from ${moment(day.markupConfirmedAt)}${typeof day.markupUnchecked === 'number' ? ', not checked by the coordinator yet' : ''}.` : saved ? 'No mark-up in the saved copy, so no open runs.' : 'No mark-up yet, so no open runs.'}
     </p>
   );
 }

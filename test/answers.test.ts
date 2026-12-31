@@ -17,6 +17,8 @@ test('a day without a mark-up is asked for again soon, one with a mark-up after 
     assert.equal(fresh(`day?date=${date}`, day(date, ago(600)), 59), true);
     assert.equal(fresh(`day?date=${date}`, day(date, ago(600)), 61), false);
   }
+  const unchecked = { ...day(today, ago(600)), markupUnchecked: 0 };
+  assert.deepEqual([14, 16].map((m) => fresh(`day?date=${today}`, unchecked, m)), [true, false], 'the coordinator may correct it soon');
   assert.equal(fresh('day?date=2030-01-11', day('2030-01-11', null), 59), true, 'its mark-up is not due yet');
   assert.equal(fresh('day?date=2030-01-08', day('2030-01-08', null), 23 * 60), true, 'the past hardly changes');
 });

@@ -57,15 +57,15 @@ export async function request<T>(path: string, token?: string, body?: unknown): 
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         ...(token ? { authorization: `Bearer ${token}` } : {}),
-        ...(body === undefined ? {} : { 'content-type': body instanceof Blob ? 'application/pdf' : 'application/json' }),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
-      ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
     throw new RequestError(0, 'No connection to the server. Check your signal and try again.');
   }
   const answer = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
-  // The coordinator changed something, so the answers kept on this device may be wrong now.
+  // Something was changed, so the answers kept on this device may be wrong now.
   if (token && body !== undefined) await clearAnswers();
   if (response.ok && answer) return answer;
   if (response.status === 401 && token) onExpired.run();

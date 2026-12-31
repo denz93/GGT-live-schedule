@@ -46,8 +46,8 @@ export async function serve(request: Request, routes: Record<string, Handler>): 
   } catch (error) {
     if (error instanceof ApiError) return Response.json({ error: error.message }, { status: error.status, headers });
     const code = (error as { code?: unknown }).code;
-    // Table missing: the database is there but was never set up.
-    if (code === '42P01' || code === '42883') {
+    // A table, function or column is missing: the database is there but was not set up, or not since the last update.
+    if (code === '42P01' || code === '42883' || code === '42703') {
       return Response.json({ error: 'The database is not set up yet. The coordinator can do that on the upload page.' }, { status: 503, headers });
     }
     // Only the kind of failure goes to the log: messages can hold names or the database address.

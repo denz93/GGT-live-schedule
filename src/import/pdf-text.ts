@@ -18,7 +18,8 @@ export interface TextLine {
 
 export async function openPdf(data: Uint8Array) {
   // pdf.js takes ownership of the buffer it is given, so hand it a copy.
-  return getDocument({ data: Uint8Array.from(data), verbosity: VerbosityLevel.ERRORS }).promise;
+  // The two switches make a browser give the pixels of a scan like Node does, not a picture that is ready to draw.
+  return getDocument({ data: Uint8Array.from(data), verbosity: VerbosityLevel.ERRORS, isOffscreenCanvasSupported: false, isImageDecoderSupported: false }).promise;
 }
 
 /** Reads every page as lines of positioned text, top to bottom and left to right. */

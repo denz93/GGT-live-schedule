@@ -12,6 +12,17 @@ export interface LoadResult {
   unmatchedNames: string[];
 }
 
+export interface LoadOptions {
+  /** Whether drivers see it now. A file that the coordinator has not checked never takes the place of one that is checked. */
+  confirm: boolean;
+  /** False for a file from a driver. */
+  checked?: boolean;
+  /** The driver who sent it. */
+  uploadedBy?: string;
+  /** Fingerprint of the PDF or the version that this was made from, if it is not `sha256` itself. */
+  madeFrom?: string;
+}
+
 export function effectiveDateOf(data: Extracted): string {
   switch (data.kind) {
     case 'runbook':
@@ -25,17 +36,20 @@ export function effectiveDateOf(data: Extracted): string {
  * Stores one extracted file as a new version, all or nothing. The caller provides a connected client.
  * Scans should be loaded with `confirm: false`, so that a person compares them with the paper first.
  */
-export async function loadExtracted(db: ClientBase, data: Extracted, sha256: string, options: { confirm: boolean }): Promise<LoadResult> {
+export async function loadExtracted(db: ClientBase, data: Extracted, sha256: string, { confirm, checked = true, uploadedBy, madeFrom }: LoadOptions): Promise<LoadResult> {
   const errors = data.issues.filter((i) => i.severity === 'error');
   if (errors.length) {
     throw new Error(`Not loaded, ${errors.length} problem(s) to fix first:\n${errors.map((i) => `  ${i.where}: ${i.message}`).join('\n')}`);
   }
   await db.query('BEGIN');
   try {
+    // Two people can send the same day at the same moment. The second one waits here, so that it sees what the first one did.
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${data.kind} ${effectiveDateOf(data)}`]);
+    const live = confirm && (checked || !(await db.query('SELECT FROM source_file WHERE kind = $1 AND effective_date = $2 AND confirmed_at IS NOT NULL AND checked', [data.kind, effectiveDateOf(data)])).rowCount);
     const inserted = await db.query<{ id: string }>(
-      `INSERT INTO source_file (kind, sha256, effective_date, confirmed_at) VALUES ($1, $2, $3, CASE WHEN $4 THEN now() END)
+      `INSERT INTO source_file (kind, sha256, effective_date, confirmed_at, checked, uploaded_by, made_from) VALUES ($1, $2, $3, CASE WHEN $4 THEN clock_timestamp() END, $5, $6, $7)
        ON CONFLICT (sha256) DO NOTHING RETURNING id`,
-      [data.kind, sha256, effectiveDateOf(data), options.confirm],
+      [data.kind, sha256, effectiveDateOf(data), live, checked, uploadedBy ?? null, madeFrom ?? null],
     );
     const id = inserted.rows[0]?.id;
     if (!id) {
@@ -50,7 +64,7 @@ export async function loadExtracted(db: ClientBase, data: Extracted, sha256: str
     else await loadBoard(db, id, data);
     const unmatchedNames = data.kind === 'runbook' ? [] : await suggestAliases(db);
     await db.query('COMMIT');
-    return { sourceFileId: id, created: true, confirmed: options.confirm, unmatchedNames };
+    return { sourceFileId: id, created: true, confirmed: live, unmatchedNames };
   } catch (error) {
     await db.query('ROLLBACK');
     throw error;

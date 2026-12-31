@@ -87,6 +87,7 @@ span.blink { display: inline-block; }
 .page { height: 100%; display: flex; flex-direction: column; }
 /* `relative` keeps text that is hidden with `position: absolute` inside, or it makes the whole page longer. */
 .fill { position: relative; flex: 1; min-height: 0; overflow: auto; }
+.unchecked { margin: .5rem 1rem 0; padding: .5rem .75rem; border-left: 5px solid var(--orange); background: var(--paper); border-radius: 0 6px 6px 0; max-width: 65ch; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; background: var(--paper); border-top: 1px solid var(--soft); padding: .4rem max(.5rem, env(safe-area-inset-right)) calc(.4rem + env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left)); }
 .top { display: flex; align-items: center; gap: 1.5rem; background: var(--water); color: #fff; padding: 0 1rem; min-height: 3.25rem; }
 .brand { font: 700 1.25rem/1 var(--condensed); text-decoration: none; white-space: nowrap; }
@@ -324,6 +325,10 @@ thead th { color: var(--soft); font-size: .85rem; }
 .editor .name { width: 13rem; }
 .field { display: grid; gap: .25rem; justify-items: start; font-weight: 500; }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.keep { background: var(--paper); border-left: 6px solid var(--orange); padding: .75rem 1rem; border-radius: 0 8px 8px 0; }
+.loaded, .waiting-files { display: grid; gap: .5rem; width: 100%; }
+.loaded li, .waiting-files li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; border-bottom: 1px solid var(--line); padding: .5rem 0; }
+.loaded .tag { display: inline-block; }
 .names { display: grid; gap: .5rem; width: 100%; }
 .names li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: .5rem; align-items: center; border-bottom: 1px solid var(--line); padding: .3rem 0; }
 
