@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RunDetail, Segment } from '../../src/api/types.ts';
-import { savedRun, steps } from './schedule.ts';
+import { savedRun, steps, type Step } from './schedule.ts';
 import { useData, type Session } from './session.ts';
 import { clock, cost, divisionName, duration, longDate } from './time.ts';
 
@@ -15,7 +15,7 @@ export function RunSheet({ session, date, run, onClose }: { session: Session; da
     <dialog ref={dialog} className="sheet" aria-label={`Run ${run}`} onClose={onClose} onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
       <div className="sheet-body">
         <header>
-          <h2>Run {run} {data?.open && <em className="tag open">Open</em>}{data?.extraBoard && <em className="tag xb">Extra board</em>}</h2>
+          <h2>Run {run} {data?.open && <em className="tag open">Open</em>}</h2>
           <button type="button" className="quiet" onClick={() => dialog.current?.close()}>Close</button>
         </header>
         <p className="sub">{longDate(date)}</p>
@@ -49,7 +49,12 @@ function Facts({ run }: { run: RunDetail }) {
   );
 }
 
-const KIND = { route: 'Route', layover: 'Layover', break: 'Break' };
+const label = (s: Step) => {
+  if (s.kind === 'route') return `Route ${s.route}`;
+  if (s.kind === 'deadhead') return s.route === 'CAR' ? 'DH, by car' : 'DH, by bus';
+  if (s.kind === 'passenger') return `DHP, ${s.route === 'CAR' ? 'by car' : `route ${s.route}`}`;
+  return s.kind === 'layover' ? 'Layover' : 'Break';
+};
 
 function Steps({ segments }: { segments: Segment[] }) {
   const shown = steps(segments);
@@ -59,7 +64,7 @@ function Steps({ segments }: { segments: Segment[] }) {
       {shown.map((s, i) => (
         <li key={i} className={s.kind}>
           <time>{clock(s.from)} – {clock(s.to)}</time>
-          <strong>{KIND[s.kind]}{s.route && ` ${s.route}`}</strong>
+          <strong>{label(s)}</strong>
           <span>{duration(s.minutes)}</span>
         </li>
       ))}

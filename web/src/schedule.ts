@@ -15,12 +15,14 @@ export function savedRun(schedule: Schedule, date: string, no: number): RunDetai
   return found ? { date, ...found, book: found.book === null ? null : schedule.books[found.book]! } : null;
 }
 
-export interface Step { kind: 'route' | 'layover' | 'break'; route: string | null; from: number; to: number; /** Without other work in between. */ minutes: number }
+export interface Step { kind: 'route' | 'deadhead' | 'passenger' | 'layover' | 'break'; /** `CAR` for a deadhead by car. */ route: string | null; from: number; to: number; /** Without other work in between. */ minutes: number }
+
+const DUTY: Partial<Record<Segment['kind'], Step['kind']>> = { trip: 'route', deadhead: 'deadhead', car: 'deadhead', ride: 'passenger' };
 
 /** A shorter time off the bus is a paid wait in the runbook. With this limit the breaks add up to its unpaid time. */
 const BREAK_MIN = 30;
 
-/** The routes of a run with the layovers and breaks. Other work, such as bringing the bus to the yard, is left out. */
+/** The routes and deadheads of a run with the layovers and breaks. Other work, such as reporting, is left out. */
 export function steps(segments: Segment[]): Step[] {
   const out: Step[] = [];
   segments.forEach((s, i) => {
@@ -34,7 +36,8 @@ export function steps(segments: Segment[]): Step[] {
       else out.push({ kind, route: null, from: before.arrive, to: s.leave, minutes });
     }
     // A trip without length is where the driver takes over a bus that arrives.
-    if (s.kind === 'trip' && s.arrive > s.leave) out.push({ kind: 'route', route: s.route, from: s.leave, to: s.arrive, minutes: s.arrive - s.leave });
+    const kind = DUTY[s.kind];
+    if (kind && s.arrive > s.leave) out.push({ kind, route: s.kind === 'car' ? 'CAR' : s.route, from: s.leave, to: s.arrive, minutes: s.arrive - s.leave });
   });
   return out;
 }

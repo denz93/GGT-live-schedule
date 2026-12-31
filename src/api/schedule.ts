@@ -6,7 +6,7 @@ import { pacificToday } from './today.ts';
 import type { Book, Day, Run, RunDetail, Schedule, Segment, Signup } from './types.ts';
 
 const RUN_COLUMNS = `run_no AS run, start_min AS start, end_min AS "end", start_division AS "startDivision", end_division AS "endDivision",
-  on_duty_min AS "onDuty", cost, extra_board AS "extraBoard", is_open AS open`;
+  on_duty_min AS "onDuty", cost, is_open AS open`;
 
 export async function readDay(db: ClientBase, date: string): Promise<Day> {
   const signup = await db.query<Signup>('SELECT start_date::text AS start, end_date::text AS "end" FROM signup_on($1)', [date]);

@@ -8,7 +8,8 @@
   --line: light-dark(#cbd6dc, #2a3c47);
   --water: light-dark(#173543, #0a1318);
   --run: light-dark(#c6d8e2, #2c4857);
-  --xb: light-dark(#a9d6c4, #1f5a4c);
+  --green: light-dark(#a9d6c4, #1f5a4c);
+  --night: light-dark(#d2c8ee, #453d73);
   --orange: light-dark(#c33d14, #f0683c);
   --open: light-dark(#c33d14, #b63c16);
   --focus: light-dark(#0b6fa4, #6cc3ef);
@@ -36,10 +37,11 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .error { color: var(--orange); font-weight: 500; white-space: pre-line; }
 .notice { margin: .75rem 1rem; max-width: 65ch; }
 .daynote { padding: .4rem 1rem; color: var(--soft); font-size: .9rem; }
+.page > .daynote { min-height: calc(.9rem * 1.45 + .8rem); }
 .daynote em { font-style: normal; }
 .tag { font: 600 .8rem/1 var(--condensed); padding: .2rem .4rem; border-radius: 4px; vertical-align: middle; }
 .tag.open { background: var(--open); color: #fff; }
-.tag.xb, .tag.you { background: var(--xb); }
+.tag.you { background: var(--green); }
 
 /* Login */
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; background: linear-gradient(var(--fog) 62%, var(--water) 62%); }
@@ -65,9 +67,11 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .datebar { display: flex; align-items: center; gap: .25rem; }
 .datebar > button:not(.quiet), .monthbar a { width: 2.75rem; height: 2.75rem; border: 0; background: none; font-size: 1.9rem; line-height: 1; border-radius: 6px; display: grid; place-items: center; text-decoration: none; }
 .datebar > button:not(.quiet):hover, .monthbar a:hover { background: var(--line); }
-.date { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; padding: .1rem .3rem; border-radius: 6px; }
+/* One width for every day, and room for "Today" even when it is hidden, so that the buttons never move. */
+.date { position: relative; flex: none; width: 6.5rem; display: grid; justify-items: center; padding: .1rem 0; border-radius: 6px; white-space: nowrap; }
+.today:disabled { visibility: hidden; }
 .date strong { font: 700 1.3rem/1.15 var(--condensed); }
-.date span { color: var(--soft); }
+.date span { color: var(--soft); font-size: .9rem; line-height: 1.2; }
 .date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .date:focus-within { outline: 3px solid var(--focus); }
 
@@ -79,14 +83,11 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .segments button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .segments button:focus-visible { outline-offset: -3px; }
 .chip { border: 1px solid var(--soft); border-radius: 6px; background: var(--paper); padding: .35rem .7rem; min-height: 2.6rem; white-space: nowrap; }
-.chip::before { content: ''; display: inline-block; width: .75em; height: .75em; border-radius: 2px; margin-right: .45em; background: var(--xb); }
-.chip.open::before { background: var(--open); }
+.chip::before { content: ''; display: inline-block; width: .75em; height: .75em; border-radius: 2px; margin-right: .45em; background: var(--open); }
+.count { display: inline-block; min-width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
 .chip.open[aria-pressed='true'] { background: var(--open); color: #fff; }
 .chip.open[aria-pressed='true']::before { background: #fff; }
-.chip.xb[aria-pressed='true'] { background: var(--xb); }
-.chip.xb[aria-pressed='true']::before { background: var(--ink); }
 .find { width: 6.5rem; }
-.narrow { display: none; }
 
 /* Timeline: a box begins at the run's start and is as wide as its text. The end has no place on the scale. */
 .saved { padding: .1rem 1rem .4rem; font-weight: 500; font-size: .9rem; }
@@ -96,28 +97,36 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .timeline { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 .timeline:focus-visible { outline-offset: -3px; }
 .scale { position: relative; min-width: 100%; min-height: 100%; padding-bottom: .5rem; }
-.axis { position: sticky; top: 0; z-index: 3; height: 2.1rem; background: var(--fog); border-bottom: 1px solid var(--soft); font: 500 .85rem/1 var(--condensed); color: var(--soft); font-variant-numeric: tabular-nums; }
-.axis span { position: absolute; bottom: .35rem; padding-left: .25rem; }
+.axis { position: sticky; top: 0; z-index: 3; height: 3.2rem; background: var(--fog); border-bottom: 1px solid var(--soft); font: 500 .85rem/1 var(--condensed); color: var(--soft); font-variant-numeric: tabular-nums; }
+.axis > span { position: absolute; bottom: .35rem; padding-left: .25rem; }
 .axis .full { font-weight: 700; font-size: 1rem; color: var(--ink); }
+/* Day and night: a strip over the hours, a tint behind the night, and another colour and a moon on its boxes. */
+.shifts { position: absolute; inset: 0 0 auto; height: 1.25rem; display: flex; color: var(--ink); font: 600 .85rem/1.25rem var(--condensed); }
+.shifts b { flex: none; background: var(--run); font-weight: inherit; }
+.shifts .night { flex: 1; background: var(--night); }
+.shifts span { position: sticky; left: 0; padding: 0 .5rem; white-space: nowrap; }
+.dusk { position: absolute; inset-block: 3.2rem 0; right: 0; background: color-mix(in oklab, var(--night) 16%, transparent); border-left: 2px solid var(--night); }
+.moon { display: inline-block; flex: none; width: .7em; height: .7em; border-radius: 50%; box-shadow: inset -.22em -.1em 0 0 currentColor; }
+.shifts .moon { margin-right: .35em; }
 .flag { position: absolute; bottom: 0; translate: -50% 0; background: var(--orange); color: light-dark(#fff, #14100e); font: 700 .95rem/1 var(--condensed); padding: .35rem .45rem; border-radius: 4px 4px 0 0; white-space: nowrap; }
-.tick { position: absolute; inset-block: 2.1rem 0; width: 1px; background: var(--line); opacity: .6; }
+.tick { position: absolute; inset-block: 3.2rem 0; width: 1px; background: var(--line); opacity: .6; }
 .tick.full { background: var(--soft); }
-.now { position: absolute; inset-block: 2.1rem 0; width: 2px; margin-left: -1px; background: var(--orange); }
+.now { position: absolute; inset-block: 3.2rem 0; width: 2px; margin-left: -1px; background: var(--orange); }
 .scale ol { position: relative; margin-top: .35rem; }
 .scale li { display: flex; height: 3.1rem; padding-bottom: .2rem; }
 .scale li > i { flex: none; }
 /* A box always stays at its start time. It is blurred while it does not fit in the time on the screen. */
-.run { flex: none; height: 100%; width: max-content; display: flex; flex-direction: column; justify-content: center; padding: 0 .4rem; border-radius: 4px; background: var(--run); text-decoration: none; white-space: nowrap; font: 500 .85rem/1.25 var(--condensed); font-variant-numeric: tabular-nums; scroll-margin: 2.5rem 1rem 1rem; }
-.run.xb { background: var(--xb); }
-.run.open { background: var(--open); color: #fff; }
+.run { flex: none; height: 100%; width: max-content; display: flex; flex-direction: column; justify-content: center; padding: 0 .4rem; border-radius: 4px; --box: var(--run); background: var(--box); text-decoration: none; white-space: nowrap; font: 500 .85rem/1.25 var(--condensed); font-variant-numeric: tabular-nums; scroll-margin: 3.6rem 1rem 1rem; }
+.run.night { --box: var(--night); }
+.run.open { --box: var(--open); color: #fff; }
 .run:hover { filter: brightness(1.06) saturate(1.2); }
 .out .run:not(:focus-visible) { filter: blur(2px); opacity: .35; }
 @media (prefers-reduced-motion: no-preference) { .run { transition: filter .35s, opacity .35s; } }
 .run .line { display: flex; gap: .45rem; align-items: baseline; }
 .run b { font-weight: 700; font-size: 1.05rem; }
 .run em { font: 600 .75rem/1 var(--condensed); font-style: normal; border: 1px solid currentColor; border-radius: 3px; padding: .1rem .25rem; }
-.run.done { color: var(--ink); background: color-mix(in oklab, var(--run) 45%, var(--fog)); }
-.run.done.xb { background: color-mix(in oklab, var(--xb) 45%, var(--fog)); }
+.run.done { color: var(--ink); background: color-mix(in oklab, var(--box) 45%, var(--fog)); }
+.run.done.night { background: color-mix(in oklab, var(--box) 70%, var(--fog)); }
 .run.done.open { background: color-mix(in oklab, var(--open) 30%, var(--fog)); }
 
 /* Run detail */
@@ -134,8 +143,9 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .steps li { display: grid; grid-template-columns: 10.5rem 1fr auto; gap: .75rem; align-items: baseline; padding: .55rem .5rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .steps time { font: 500 .95rem/1.35 var(--condensed); color: var(--soft); }
 .steps .route strong { font: 700 1.15rem/1.2 var(--condensed); }
-.steps .layover strong { font-weight: 500; }
-.steps .break { background: var(--xb); border-radius: 6px; }
+.steps .layover strong, .steps .deadhead strong, .steps .passenger strong { font-weight: 500; }
+.steps .layover { background: color-mix(in oklab, var(--green) 35%, var(--paper)); border-radius: 6px; }
+.steps .break { background: var(--green); border-radius: 6px; }
 .steps .break time { color: inherit; }
 
 /* Tables */
@@ -168,7 +178,7 @@ thead th { color: var(--soft); font-size: .85rem; }
 .cell.show_up b { color: inherit; }
 .cell.work { background: var(--run); }
 .cell.off, .cell.unavailable, .cell.unknown { background: none; border: 1px solid var(--line); color: var(--soft); }
-.cell.board { background: var(--xb); }
+.cell.board { background: var(--green); }
 .cell.today { outline: 3px solid var(--ink); outline-offset: -1px; }
 .holiday { font-weight: 500; font-size: .75rem; overflow: hidden; text-overflow: ellipsis; }
 
@@ -200,7 +210,6 @@ thead th { color: var(--soft); font-size: .85rem; }
 
 @media (max-width: 56rem) {
   .wide { display: none; }
-  .narrow { display: inline; }
   .review { grid-template-columns: minmax(0, 1fr); }
   .paper { position: static; }
   .paper iframe { height: 50dvh; }
@@ -209,6 +218,7 @@ thead th { color: var(--soft); font-size: .85rem; }
   /* A phone on its side: one line, so that the runs keep some height. */
   .controls { flex-wrap: nowrap; gap: .4rem; }
   .datebar { gap: 0; }
+  .page > .daynote { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .filters { flex-wrap: nowrap; gap: .35rem; }
   .segments button, .chip { padding-inline: .5rem; }
   .date strong { font-size: 1.1rem; }
@@ -227,9 +237,11 @@ thead th { color: var(--soft); font-size: .85rem; }
   .chip { padding: .35rem .45rem; min-height: 2.85rem; }
   .find { width: 5.2rem; }
   .daynote { padding: .3rem .6rem; font-size: .8rem; line-height: 1.35; }
+  .page > .daynote { min-height: calc(2 * .8rem * 1.35 + .6rem); }
   .saved { padding-inline: .6rem; }
   .cell { padding: .25rem; font-size: .82rem; min-height: 4.75rem; }
   .cell .holiday { font-size: .65rem; }
   .names li { grid-template-columns: 1fr auto; }
   .names li span { grid-column: 1 / -1; }
 }
+@media (max-width: 23rem) { .page > .daynote { min-height: calc(3 * .8rem * 1.35 + .6rem); } }

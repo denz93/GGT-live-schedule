@@ -21,7 +21,7 @@ function DateBar({ view, date }: { view: View; date: string }) {
         <input type="date" value={date} aria-label="Choose a day" onClick={(e) => e.currentTarget.showPicker?.()} onChange={(e) => e.target.value && go(e.target.value)} />
       </label>
       <button type="button" aria-label="Day after" onClick={() => go(addDays(date, 1))}>›</button>
-      {date !== today && <button type="button" className="quiet" onClick={() => go(today)}>Today</button>}
+      <button type="button" className="quiet today" disabled={date === today} onClick={() => go(today)}>Today</button>
     </div>
   );
 }
