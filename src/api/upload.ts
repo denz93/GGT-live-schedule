@@ -1,57 +1,111 @@
 import { createHash } from 'node:crypto';
 import type { ClientBase } from 'pg';
-import { extract, isScan } from '../import/extract.ts';
+import { effectiveDateOf, loadExtracted, type LoadOptions } from '../import/load.ts';
 import type { Extracted, Markup } from '../import/types.ts';
-import { store } from './admin.ts';
-import { requireCoordinator } from './auth.ts';
-import { ApiError, type Handler } from './http.ts';
+import { nameKey } from '../import/values.ts';
+import { requireSession } from './auth.ts';
+import { checkFile } from './file-input.ts';
+import { ApiError, readJson, type Handler } from './http.ts';
 import { withDb } from './pool.ts';
-import type { ReviewIssue } from './types.ts';
+import { pacificToday } from './today.ts';
+import type { LoadAnswer, ReviewIssue } from './types.ts';
 
-/** Netlify accepts about 4.5 MB of file per request. */
-const MAX_BYTES = 4_400_000;
+const SHA256 = /^[0-9a-f]{64}$/;
+/** A runbook is about 1 MB as JSON. Netlify accepts 6 MB. */
+const LONGEST = 3_500_000;
+/** New versions that one driver can send in a day. */
+const MAX_A_DAY = 15;
+/** How many days ahead a file from a driver can be. A date further away was misread. */
+const AHEAD = { markup: 7, board: 14, runbook: 150, seniority: 150 };
+/** The part of the drivers that a list from a driver must share with the list closest to it in time. */
+const SAME_DRIVERS = 0.7;
+
+const hash = (...parts: string[]) => parts.reduce((h, part) => h.update(part), createHash('sha256')).digest('hex');
 
 /**
- * Reads a PDF and answers what is in it. Nothing is stored, and the PDF is never kept.
- * A scan comes back in full, to be corrected and sent to `confirmScan`. A runbook or seniority list has real text and
- * needs no correction: it comes back as a summary, and is stored when the same file is sent with `?confirm=1`.
+ * Stores what a browser has read from a PDF: `{ sha256, data }`, where `sha256` is the fingerprint of the PDF or of the
+ * stored version that was corrected. With `?check=1` nothing is stored, and the answer is what to compare with the paper.
  */
 export const upload: Handler = async (request, url) => {
-  requireCoordinator(request);
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_BYTES) throw new ApiError(413, 'This file is too big. The limit is 4.4 MB.');
-  const pdf = new Uint8Array(await request.arrayBuffer());
-  if (pdf.length > MAX_BYTES) throw new ApiError(413, 'This file is too big. The limit is 4.4 MB.');
-  if (!Buffer.from(pdf.subarray(0, 1024)).includes('%PDF-')) throw new ApiError(415, 'This is not a PDF file.');
-  const sha256 = createHash('sha256').update(pdf).digest('hex');
-
-  let data: Extracted;
-  try {
-    data = await extract(pdf);
-  } catch (error) {
-    // An error code means that the server is broken. Otherwise the readers explain what is wrong with the file.
-    if (!(error instanceof Error) || 'code' in error) throw error;
-    throw new ApiError(422, error.message);
-  }
-  if (isScan(data)) {
-    const extra = data.kind === 'markup' ? await compareWithBook(data) : [];
-    return { sha256, data: { ...data, issues: [...data.issues, ...extra] } };
-  }
-  const errors = data.issues.filter((i) => i.severity === 'error');
-  if (url.searchParams.get('confirm') === '1' && !errors.length) return withDb((db) => store(db, data, sha256));
-  return { sha256, summary: summary(data), issues: data.issues };
+  const session = requireSession(request);
+  const { sha256, data: sent } = await readJson(request, LONGEST);
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) throw new ApiError(400, 'Choose the file again.');
+  const data = checkFile(sent);
+  return withDb(async (db) => {
+    if (url.searchParams.get('check') === '1') return { issues: data.kind === 'markup' ? await compareWithBook(db, data) : [] };
+    await belongsToSignup(db, data);
+    return session.role === 'coordinator' ? fromCoordinator(db, data, sha256) : fromDriver(db, data, sha256, session.driverId);
+  });
 };
 
-function summary(data: Extracted) {
-  if (data.kind === 'runbook') return { kind: data.kind, day: data.effectiveDate, text: `${data.runDays.length} runs by day type, ${data.holidays.length} holidays` };
-  if (data.kind === 'seniority') return { kind: data.kind, day: data.effectiveDate, text: `${data.entries.length} drivers` };
-  throw new Error('Scans have no summary');
+/**
+ * The coordinator has the last word: this version becomes the one that drivers see, also if it was here before.
+ * The fingerprint of a scan covers the corrections, so correcting the same scan again makes a new version.
+ */
+async function fromCoordinator(db: ClientBase, data: Extracted, from: string): Promise<LoadAnswer> {
+  const isText = data.kind === 'runbook' || data.kind === 'seniority';
+  const sha256 = isText ? from : hash(from, JSON.stringify({ ...data, issues: [] }));
+  const answer = await store(db, data, sha256, { confirm: true, madeFrom: from });
+  if (answer.result === 'known') await db.query('UPDATE source_file SET confirmed_at = clock_timestamp(), checked = true WHERE sha256 = $1', [sha256]);
+  // The version that was corrected needs no answer any more. If its date was wrong, it must not stay on that day.
+  await db.query(`UPDATE source_file SET checked = true, confirmed_at = CASE WHEN effective_date = $2 THEN confirmed_at END
+    WHERE sha256 = $1 AND sha256 <> $3 AND NOT checked`, [from, effectiveDateOf(data), sha256]);
+  return answer;
+}
+
+/**
+ * A file from a driver counts at once, unless the coordinator has already checked one for the same day. The fingerprint
+ * is made here from what was read and not from what the browser says, so nobody can pass something off as a known file.
+ * The one it claims is only used to see that there is nothing to do.
+ */
+async function fromDriver(db: ClientBase, data: Extracted, claimed: string, driverId: string): Promise<LoadAnswer> {
+  const sha256 = hash(JSON.stringify({ ...data, issues: [] }));
+  const day = effectiveDateOf(data);
+  const known = await db.query('SELECT FROM source_file WHERE sha256 IN ($1, $2) OR (made_from = $2 AND checked)', [sha256, claimed]);
+  if (known.rowCount) return { result: 'known', kind: data.kind, day, issues: [] };
+
+  const last = pacificToday(new Date(Date.now() + AHEAD[data.kind] * 86_400_000));
+  if (day > last) throw new ApiError(422, `The date was read as ${day}, which is too far ahead. If that is right, ask the coordinator to upload the file.`);
+  const today = await db.query(`SELECT FROM source_file WHERE uploaded_by = $1 AND imported_at > now() - interval '1 day'`, [driverId]);
+  if (today.rowCount! >= MAX_A_DAY) throw new ApiError(429, 'You have sent many files today. Try again tomorrow, or ask the coordinator.');
+  if (data.kind === 'seniority') await looksLikeOurs(db, data.entries.map((e) => e.name), day);
+  return store(db, data, sha256, { confirm: true, checked: false, uploadedBy: driverId });
+}
+
+async function store(db: ClientBase, data: Extracted, sha256: string, options: LoadOptions): Promise<LoadAnswer> {
+  const { sourceFileId, created, confirmed } = await loadExtracted(db, data, sha256, options);
+  const issues = await db.query<ReviewIssue>(
+    `SELECT location AS "where", message, 'review' AS severity FROM import_issue WHERE source_file_id = $1 ORDER BY seq`, [sourceFileId]);
+  return { result: !created ? 'known' : confirmed ? 'live' : 'waiting', kind: data.kind, day: effectiveDateOf(data), issues: issues.rows };
+}
+
+/** Everything belongs to a shake-up, and drivers would never see a scan without one. */
+async function belongsToSignup(db: ClientBase, data: Extracted) {
+  if (data.kind === 'runbook' || data.kind === 'seniority') return;
+  const day = effectiveDateOf(data);
+  if (!(await db.query('SELECT FROM signup_on($1)', [day])).rowCount) {
+    throw new ApiError(422, `No shake-up covers ${day}. Check the date, or upload the runbook of that shake-up first.`);
+  }
+}
+
+/** The seniority list decides who can log in, so one from a driver must have mostly the same people as the list next to it. */
+async function looksLikeOurs(db: ClientBase, names: string[], day: string) {
+  const near = await db.query<{ name: string }>(
+    `SELECT d.name FROM driver_bid b JOIN driver d ON d.id = b.driver_id WHERE b.source_file_id = (
+       SELECT id FROM source_file WHERE kind = 'seniority' AND confirmed_at IS NOT NULL
+       ORDER BY abs(effective_date - $1::date), effective_date DESC, confirmed_at DESC LIMIT 1)`, [day]);
+  const ours = new Set(near.rows.map((r) => nameKey(r.name)));
+  const same = names.filter((n) => ours.has(nameKey(n))).length;
+  if (same < SAME_DRIVERS * Math.max(ours.size, names.length)) {
+    throw new ApiError(422, 'This seniority list is very different from the one before. Only the coordinator can upload it.');
+  }
 }
 
 /** Open runs that the book does not have, or has with other times. Both can be right, so a person looks at them. */
-async function compareWithBook(markup: Markup): Promise<ReviewIssue[]> {
-  const book = await withDb((db: ClientBase) => db.query<{ run_no: number; start_min: number; end_min: number; start_division: number; end_division: number }>(
+async function compareWithBook(db: ClientBase, markup: Markup): Promise<ReviewIssue[]> {
+  const book = await db.query<{ run_no: number; start_min: number; end_min: number; start_division: number; end_division: number }>(
     `SELECT r.run_no, r.start_min, r.end_min, r.start_division, r.end_division
-     FROM service_on($1) s JOIN run_day r ON r.signup_id = s.signup_id AND r.day_type = s.day_type`, [markup.serviceDate]));
+     FROM service_on($1) s JOIN run_day r ON r.signup_id = s.signup_id AND r.day_type = s.day_type`, [markup.serviceDate]);
   if (!book.rowCount) return [{ severity: 'review', where: 'mark-up', message: 'No runbook covers this day, so the open runs could not be compared' }];
   const byRun = new Map(book.rows.map((r) => [r.run_no, r]));
   return markup.openRuns.flatMap((o): ReviewIssue[] => {

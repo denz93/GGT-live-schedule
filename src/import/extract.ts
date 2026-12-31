@@ -1,21 +1,21 @@
 import { readBoard } from './board.ts';
 import { crop, lightestChannel, readScans } from './images.ts';
 import { isMarkup, readMarkup } from './markup.ts';
-import { Ocr } from './ocr.ts';
+import { Ocr, type OcrFiles } from './ocr.ts';
 import { readLines } from './pdf-text.ts';
 import { isRunbook, parseRunbook } from './runbook.ts';
 import { isSeniorityList, parseSeniorityList } from './seniority.ts';
 import type { Extracted } from './types.ts';
 
-/** Recognises which of the four source files a PDF is, and reads it. Does not need the database. */
-export async function extract(pdf: Uint8Array): Promise<Extracted> {
+/** Recognises which of the four source files a PDF is, and reads it. Does not need the database, and runs in the browser too. */
+export async function extract(pdf: Uint8Array, ocrFiles: OcrFiles): Promise<Extracted> {
   const pages = await readLines(pdf);
   if (isRunbook(pages)) return parseRunbook(pages);
   if (isSeniorityList(pages)) return parseSeniorityList(pages);
   if (pages.some((p) => p.length)) throw new Error('This PDF has text but is neither a runbook nor a seniority list.');
 
   const scans = await readScans(pdf);
-  const ocr = await Ocr.start();
+  const ocr = await Ocr.start(ocrFiles);
   try {
     const first = lightestChannel(scans[0]!);
     // Titles are black, some on a coloured fill. They are near the top, but the whole width is needed.

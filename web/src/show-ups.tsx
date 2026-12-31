@@ -4,7 +4,7 @@ import { link } from './app.tsx';
 import { Checked, Controls, DivisionPicker, useDivisions } from './controls.tsx';
 import { LoadingShowUps } from './loading.tsx';
 import { driverNote, RunSheet } from './run-sheet.tsx';
-import { SavedNote } from './runs.tsx';
+import { SavedNote, Unchecked } from './runs.tsx';
 import { useData, type Session } from './session.ts';
 import { clock, DIVISIONS, longDate, moment } from './time.ts';
 
@@ -31,14 +31,15 @@ export function ShowUps({ session, date, selected }: { session: Session; date: s
 
 function Boards({ day, chosen, me }: { day: Day; chosen: number[]; me: string | null }) {
   const shown = [...new Set(day.showUps.map((s) => s.division))].filter((d) => !chosen.length || chosen.includes(d));
-  if (!day.markupConfirmedAt) return <p className="notice">No mark-up for {longDate(day.date)} yet. Show-up times appear here once the coordinator has uploaded it.</p>;
+  if (!day.markupConfirmedAt) return <p className="notice">No mark-up for {longDate(day.date)} yet. Show-up times appear here once somebody has uploaded it. <a href={link('upload', day.date)}>Upload it</a></p>;
   if (!day.showUps.length) return <p className="notice">This mark-up lists open runs only, no show-ups.</p>;
   const possible = possibleRuns(day);
   const runOf = new Map(possible.map((p) => [p.driver, p.run]));
   const left = day.runs.filter((r) => r.open && !possible.some((p) => p.run === r));
   return (
     <>
-      <p className="daynote">Mark-up confirmed {moment(day.markupConfirmedAt)}. Drivers are in the order of the paper. A possible run follows from that order and the show-up time. The dispatcher decides.</p>
+      <Unchecked day={day} />
+      <p className="daynote">Mark-up from {moment(day.markupConfirmedAt)}. Drivers are in the order of the paper. A possible run follows from that order and the show-up time. The dispatcher decides.</p>
       {left.length > 0 && <p className="daynote">No driver left for {left.map((r) => `${r.run} (D${r.startDivision})`).join(', ')}.</p>}
       {!shown.length && <p className="notice">The mark-up has no show-ups for {chosen.toSorted().map((d) => `D${d}`).join(' or ')}.</p>}
       <div className="boards">

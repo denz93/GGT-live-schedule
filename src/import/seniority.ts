@@ -58,14 +58,9 @@ export function parseSeniorityList(pages: TextLine[][]): SeniorityList {
   }
 
   const error = (where: string, message: string) => issues.push({ severity: 'error', where, message });
-  if (!entries.length) error('list', 'No drivers were read');
-  entries.forEach((e, i) => {
-    if (e.seniority !== i + 1) error(`number ${e.seniority}`, `Expected seniority number ${i + 1}`);
-    if (i > 0 && e.seniorityDate < entries[i - 1]!.seniorityDate) error(`number ${e.seniority}`, 'Seniority date is earlier than the driver above');
-  });
+  checkOrder(entries, error);
   const bids = new Set<number>();
   for (const e of entries) {
-    if (bids.has(e.bid)) error(`run ${e.bid}`, 'Bid by two drivers');
     bids.add(e.bid);
     const row = numeric.get(e.bid);
     if (!row) {
@@ -77,6 +72,20 @@ export function parseSeniorityList(pages: TextLine[][]): SeniorityList {
   }
   for (const bid of numeric.keys()) if (!bids.has(bid)) error(`run ${bid}`, 'On the numeric list but bid by nobody');
   return { kind: 'seniority', effectiveDate, revisedDate, entries, issues };
+}
+
+/** What a list must have in itself, without the numeric list. The API checks it again. */
+export function checkOrder(entries: SeniorityEntry[], error: (where: string, message: string) => void) {
+  if (!entries.length) error('list', 'No drivers were read');
+  entries.forEach((e, i) => {
+    if (e.seniority !== i + 1) error(`number ${e.seniority}`, `Expected seniority number ${i + 1}`);
+    if (i > 0 && e.seniorityDate < entries[i - 1]!.seniorityDate) error(`number ${e.seniority}`, 'Seniority date is earlier than the driver above');
+  });
+  const bids = new Set<number>();
+  for (const { bid } of entries) {
+    if (bids.has(bid)) error(`run ${bid}`, 'Bid by two drivers');
+    bids.add(bid);
+  }
 }
 
 /** Extra board places are numbered 10xx, 20xx and 30xx by division; group relief rosters are 99xx. */

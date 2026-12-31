@@ -21,10 +21,10 @@ export function lifetime(path: string, data: unknown, today: string): number {
   if (!isKept(path)) return SHORT;
   // These follow the runbook, which does not change during a shake-up.
   if (!isDay(path)) return 24 * HOUR;
-  const { date, markupConfirmedAt } = data as Day;
+  const { date, markupConfirmedAt, markupUnchecked } = data as Day;
   if (date < today) return 24 * HOUR;
-  // A confirmed mark-up changes only if the coordinator corrects it.
-  if (markupConfirmedAt) return HOUR;
+  // A mark-up changes only if somebody corrects it. That is more likely while the coordinator has not checked it.
+  if (markupConfirmedAt) return typeof markupUnchecked === 'number' ? 15 * MINUTE : HOUR;
   // The mark-up of a day comes the day before, so this is what drivers are waiting for.
   return Date.parse(date) - Date.parse(today) <= 24 * HOUR ? SHORT : HOUR;
 }

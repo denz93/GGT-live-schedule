@@ -25,7 +25,7 @@ export function Login({ onLogin }: { onLogin: (session: Session) => void }) {
     <main className="login">
       <form onSubmit={submit} key={String(coordinator)}>
         <h1>XB Run Board</h1>
-        <p>{coordinator ? 'For the person who uploads the daily mark-up.' : 'For Golden Gate Transit drivers. Log in with your name and number as they are on the seniority list.'}</p>
+        <p>{coordinator ? 'For the person who checks and corrects the uploaded files.' : 'For Golden Gate Transit drivers. Log in with your name and number as they are on the seniority list.'}</p>
         {coordinator ? (
           <label>Coordinator password<input name="password" type="password" autoComplete="current-password" required /></label>
         ) : (

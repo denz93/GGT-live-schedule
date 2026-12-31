@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { connect, migrate } from './db.ts';
 import { extract, isScan } from './extract.ts';
 import { loadExtracted } from './load.ts';
+import { localOcrFiles } from './ocr-files.ts';
 import type { Extracted } from './types.ts';
 
 const HELP = `Usage: npm run import -- <command>
@@ -56,13 +57,13 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === 'check' && args.length) {
     let ok = true;
-    for (const file of args) ok = report(file, await extract(await readFile(file))) && ok;
+    for (const file of args) ok = report(file, await extract(await readFile(file), localOcrFiles)) && ok;
     return ok ? 0 : 1;
   }
   if (command === 'extract' && args.length === 2) {
     const [file, out] = args as [string, string];
     const pdf = await readFile(file);
-    const data = await extract(pdf);
+    const data = await extract(pdf, localOcrFiles);
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, `${JSON.stringify({ sha256: hash(pdf), data } satisfies SavedFile, null, 2)}\n`);
     report(file, data);
@@ -78,7 +79,7 @@ async function main(argv: string[]): Promise<number> {
       for (const file of args) {
         const pdf = await readFile(file);
         let data: Extracted;
-        if (values.data === undefined) data = await extract(pdf);
+        if (values.data === undefined) data = await extract(pdf, localOcrFiles);
         else {
           const saved = JSON.parse(await readFile(values.data, 'utf8')) as SavedFile;
           if (saved.sha256 !== hash(pdf)) throw new Error(`${values.data} was made from another PDF.`);

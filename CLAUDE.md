@@ -29,7 +29,7 @@ Today XB drivers get this by reading several PDFs every day. The site replaces t
 | Hold-down | An XB driver covering one run for a set period. |
 | Show-up | Reporting at a set time to be available, without a run yet. |
 | Group relief | Rosters 99xx: a different run on each day of the week. |
-| Coordinator | A trusted person, the owner for now, who uploads the new files. |
+| Coordinator | A trusted person, the owner for now, who checks and corrects the uploaded files. |
 | Division | D1 San Rafael, D2 Novato, D3 Santa Rosa, D4 San Francisco. |
 | Spread | Time from first report to final sign-off, including unpaid breaks. |
 
@@ -68,7 +68,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 
 ### Mark-up: changes daily
 - Known samples: Sunday 2026-12-20 (times with letters) and Wednesday 2026-12-30 (24-hour times), each printed the day before.
-- The coordinator provides it every day as a scan (Decided). It is an image with no text, so it needs OCR and a check by a person.
+- It comes every day as a scan, from the coordinator or any driver (Decided). It is an image with no text, so it needs OCR and a check by a person.
 - Tested: `tesseract.js` read all times, run numbers and codes on the sample correctly, in about 4 seconds for 3 pages. It made small name errors, such as a capital I read as a lowercase l.
 - Times can be printed with a letter (`437a`, `7:00a`) or in 24-hour notation (`13:00`, `23:00`). Read both (Decided). In 24-hour notation, an end that is earlier than the start is after midnight. In a mark-up that also uses letters, a time such as `7:00` is flagged for review, because its letter may have been missed. An end can also be printed past 24: `24:53`.
 - "Rotation list result", one page per division: driver, show-up time, show-up code, end time, or OFF.
@@ -103,14 +103,23 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 
 ### 1. PDF to database (Decided)
 - A script converts each PDF into PostgreSQL 18 on the owner's cloud service.
-- An upload API lets a coordinator send in the daily mark-up scan. The system then runs the script and stores the result.
+- Every driver can upload every kind of file: runbook, mark-up, hold-down list and seniority list. When several drivers upload the same file, nothing goes wrong.
+- The browser reads the PDF, not the server. The page tells the person not to close it until the file has been read.
+- Only the coordinator can correct what was read, also in a file that a driver uploaded.
 
 Proposed:
-- TypeScript, one parser per file type, with steps: extract, validate, review, load. Netlify Functions do not run Python, and one language lets the same parsers run in the API and on a computer. The `pdftotext` program is not available there, so read text PDFs with a JavaScript library such as `pdfjs-dist`.
-- The same API accepts the other file types too. Only a coordinator can upload, with their own credential, separate from the driver login.
-- After an upload, the coordinator sees what was read next to the scan, fixes mistakes and confirms. Drivers see the new mark-up only after that. Until then the data is only in the coordinator's browser: the API stores neither the PDF nor a draft.
-- Confirming the same PDF with other corrections makes a new version, so a mistake found later can be fixed by uploading the scan again.
-- Loading the same file twice changes nothing.
+- TypeScript, one parser per file type, with steps: extract, validate, review, load. One language lets the same parsers run in the browser and on a computer. The `pdftotext` program is not available in a browser, so read text PDFs with a JavaScript library such as `pdfjs-dist`.
+- The PDF never leaves the device. The browser sends only what was read, so the reason for an absence is not sent either. The reader's own files (`ocr/` in the built site) come from our address and are downloaded only for an upload.
+- A driver sees the kind, date and counts that were read, and sends them. They count at once for all drivers. A scan with a line that cannot be read is not sent: the driver scans it again or gives it to the coordinator.
+- Until the coordinator has checked a mark-up from a driver, Runs and Show-ups say so, and Show-ups gives the number of unclear points.
+- Anybody with a login can send anything, so the API trusts nothing: it copies field by field and repeats the checks of the reader (`src/api/file-input.ts`).
+- The same content is stored once. The API makes the fingerprint of a driver's file from what was read, so two scans of the same paper that read the same count as one file. A file that was here before never comes back by itself, also after the coordinator removed it.
+- A driver's file never replaces one that the coordinator has checked for the same day or shake-up. It waits under "Other versions from drivers", where the coordinator looks at it, uses it or ignores it. Everything loaded before drivers could upload counts as checked. Between drivers, the newest different version counts.
+- The seniority list decides who can log in, so one from a driver must share 70% of its names with the list closest in time. Otherwise only the coordinator can upload it.
+- Other limits for drivers: 15 new versions a day; a mark-up at most 7 days ahead, a hold-down list 14, a runbook or seniority list 150.
+- The coordinator sees who sent a file, drivers do not. "Remove" takes a version away from drivers, and the version before it counts again. Nothing is deleted.
+- The coordinator still compares a scan with the paper and corrects it before sending it, and can correct any stored mark-up or hold-down list later.
+- An upload goes on while the person looks at another tab of the site. The screen is kept on where the browser allows it.
 - Validation covers run counts, times in order, totals matching the book, and every open run looked up in the runbook. A failed check blocks the load.
 - Core tables: `source_file`, `signup`, `holiday`, `run`, `run_day`, `run_segment`, `driver`, `driver_alias`, `board_status`, `markup_day`, `show_up`, `open_run`.
 - The database URI is needed only once the parsers pass on the sample files. Ask for it then, to be stored as a secret and never sent in chat.
@@ -154,9 +163,9 @@ Proposed:
 - Runs that have started have a paler box, with text as clear as the others, so that they do not look out of view.
 - A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as reporting and turning in, is not listed.
 - The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over six hours old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
-- How long an answer is used without asking again (`web/src/answers.ts`): 5 minutes for today or tomorrow while there is no mark-up, 1 hour once it is in, and for later days; 24 hours for past days, run details and the analysis. A newer saved schedule that shows another mark-up ends it earlier. Show-ups and Analysis say when they were last checked and have a "Check again" button.
+- How long an answer is used without asking again (`web/src/answers.ts`): 5 minutes for today or tomorrow while there is no mark-up, 15 minutes while the coordinator has not checked it, 1 hour after that, and for later days; 24 hours for past days, run details and the analysis. A newer saved schedule that shows another mark-up ends it earlier. Show-ups and Analysis say when they were last checked and have a "Check again" button.
 - These answers include the names on the show-ups of the days a driver looked at. Like the saved copy, they are removed at logout or when the login ends. Without a connection they are shown as a saved copy.
-- The time left of an upload is an estimate (`web/src/upload-time.ts`), from the size of the file and how long earlier uploads in the same browser took. The very first one is a guess. The bar stops just short of the end until the answer is there, and says so when that takes longer.
+- The time left of reading or sending is an estimate (`web/src/upload-time.ts`), from the size of the file and how long earlier ones in the same browser took. The very first one is a guess. The bar stops just short of the end until the answer is there, and says so when that takes longer.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
 - Design for phones first.
@@ -190,7 +199,7 @@ Proposed:
 - An outsider who knows a driver's name could try all the numbers, since there are only about 157. Netlify limits tries per visitor, and the API allows 10 wrong tries an hour for one name. The error is the same for a wrong name and a wrong number.
 - A driver login lasts 30 days, a coordinator login 12 hours.
 - Treat everything behind this login as visible to every driver.
-- Coordinator uploads use a separate, strong credential. A driver login can never upload.
+- The coordinator uses a separate, strong credential. A driver login can upload, but never correct, approve or remove.
 
 ### 4. Personal view (Decided)
 - Preferences stay in the browser's local storage, the filters included, tied to the driver who is logged in.
@@ -202,7 +211,7 @@ Proposed:
 - For each day the mark-up wins, then the hold-down list in effect, then the bid result.
 - A new sign-up ends the hold-downs of the one before. Until a new list arrives, the bid result counts.
 - When the papers do not say, as for most holidays, show "not known" instead of a guess.
-- A driver's name on a scan counts only after the coordinator matched it to the seniority list, on the upload page.
+- A driver's name on a scan counts only when it is written as on the seniority list, or after the coordinator matched it on the upload page.
 
 ### 5. Shake-up analysis (Decided)
 - A history chart of the total cost of all runs, and one of the average cost per run, for every shake-up.
@@ -235,10 +244,10 @@ Facts were checked against [Netlify's documentation](https://docs.netlify.com/) 
 ### Limits
 | Limit | Value | Effect here |
 | --- | --- | --- |
-| Normal function time | 60 seconds | Reading the sample mark-up took about 4 seconds on a test machine. Netlify's default is half a virtual CPU, so expect it to be slower there and measure it. |
-| Memory | 1024 MB; more needs a Pro plan | The test used about 300 MB. |
-| Request size | 6 MB, about 4.5 MB for files | The largest sample file is under 1 MB. Refuse bigger files with a clear message. |
-| Background function | 15 minutes, 256 KB request, included in the Free plan | Only needed if reading gets too slow. Save the file first and pass its id, since the file itself is too big. |
+| Normal function time | 60 seconds | Enough: files are read in the browser, and the API only checks and stores. |
+| Memory | 1024 MB; more needs a Pro plan | Enough. |
+| Request size | 6 MB | What is read from a runbook is about 0.4 MB. |
+| Background function | 15 minutes, 256 KB request, included in the Free plan | Not needed. |
 | Free plan | 300 credits a month: 15 per production deploy, 10 per hour of function time, 2 per 10,000 requests | When credits run out, all the account's projects stop until the next cycle. Deploy to production only when API code changes, using an `ignore` command. Preview deploys use no credits. |
 | Region | Ohio; changing it needs a Pro plan | Fastest if the database is in the eastern US. |
 
@@ -248,10 +257,9 @@ Sources: [function configuration](https://docs.netlify.com/build/functions/confi
 
 ### Design
 - Use Netlify Functions in TypeScript, in `netlify/functions/`. Netlify Server is not needed: it is for connections that stay open.
-- Endpoints: driver login, runs for a day, run detail, the schedule to save on the device, shake-up analysis, personal calendar, coordinator login, upload, review and confirm.
-- Upload flow: receive the PDF, read it, send the result back to the coordinator to correct, store it once confirmed, then show it to drivers.
-- Send the scan only to our own function. Do not send it to an outside OCR or AI service without the owner's approval, because it holds names.
-- The uploaded PDF is not stored.
+- Endpoints: driver login, runs for a day, run detail, the schedule to save on the device, shake-up analysis, personal calendar, coordinator login, status of the files, upload, and opening, approving or removing a stored file.
+- Upload flow: the browser reads the PDF, and the API checks what was read and stores it.
+- The scan stays on the device. Do not send it to an outside OCR or AI service without the owner's approval, because it holds names.
 
 ### Database connection
 - Read `DATABASE_URL` inside the function only, and connect with TLS.
@@ -285,6 +293,6 @@ Steps 1 to 6 are built. Step 7 needs the owner's Netlify and GitHub settings; th
 ## Working on the code
 
 - `npm run typecheck`, `npm test`, `npm run build`. The database tests need `TEST_DATABASE_URL`, an empty PostgreSQL 18 database. README.md has the rest.
-- `src/import/` reads the files, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site. `web/sw.js` is the service worker that keeps the site's own files for use offline; `web/src/offline.ts` keeps the schedule and the answers of the API. When a page needs a field that older answers do not have, raise `FORMAT` there.
+- `src/import/` reads the files and loads them, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site. `web/sw.js` is the service worker that keeps the site's own files for use offline; `web/src/offline.ts` keeps the schedule and the answers of the API. When a page needs a field that older answers do not have, raise `FORMAT` there.
 - Change tables with a new file in `db/migrations/`, never by editing one that was applied.
-- The upload function opens files while running that Netlify's bundler does not find: they are listed in `netlify.toml`. After changing `pdfjs-dist` or `tesseract.js`, bundle the functions with `@netlify/zip-it-and-ship-it` and read a scan with the result, because the ordinary tests do not catch a missing file.
+- The PDF and text readers run in the browser (`web/src/read-file.ts`, loaded only for an upload) and in `src/import/cli.ts`. The API must not import them. After changing `pdfjs-dist` or `tesseract.js`, build the site and read a scan in a real browser, because the ordinary tests do not do that.

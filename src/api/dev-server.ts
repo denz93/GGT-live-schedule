@@ -2,10 +2,9 @@ import { createServer } from 'node:http';
 import { serve } from './http.ts';
 import { coordinatorLogin, driverLogin } from './login.ts';
 import { mainRoutes } from './routes.ts';
-import { upload } from './upload.ts';
 
 // The whole API in one process, for work on a computer. On Netlify each file in netlify/functions is a function.
-const routes = { ...mainRoutes, 'POST /api/login': driverLogin, 'POST /api/coordinator/login': coordinatorLogin, 'POST /api/upload': upload };
+const routes = { ...mainRoutes, 'POST /api/login': driverLogin, 'POST /api/coordinator/login': coordinatorLogin };
 const port = Number(process.env.PORT ?? 8787);
 
 createServer(async (req, res) => {
