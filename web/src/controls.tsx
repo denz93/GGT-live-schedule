@@ -12,7 +12,7 @@ export function Controls({ view, date, children }: { view: View; date: string; c
 export function Checked({ at, loading, error, reload }: { at: string; loading: boolean; error: string | null; reload: () => void }) {
   return (
     <p className="checked" role="status">
-      {error ?? `Last checked ${moment(at)}.`} <button type="button" className="quiet" disabled={loading} onClick={reload}>{loading ? 'Checking…' : 'Check again'}</button>
+      {error ?? `Last checked ${moment(at)}.`} <button type="button" className="quiet" disabled={loading} aria-busy={loading} onClick={reload}>{loading ? 'Checking…' : 'Check again'}</button>
     </p>
   );
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Analysis as Answer, AnalysisSignup } from '../../src/api/types.ts';
 import { analyse, costRanges, trend, type CostRange, type Figures, type Period } from './analysis-data.ts';
 import { Checked } from './controls.tsx';
+import { LoadingAnalysis } from './loading.tsx';
 import { SavedNote } from './runs.tsx';
 import { useData, usePreference, type Session } from './session.ts';
 import { duration, formatDate, pacificNow, shortDate } from './time.ts';
@@ -33,7 +34,14 @@ export function Analysis({ session }: { session: Session }) {
   const [period, setPeriod] = usePreference<Period>(session, 'analysis-period', 'week');
   const [chosen, setChosen] = usePreference<Pair>(session, 'analysis-pair', [null, null]);
   const [table, setTable] = usePreference(session, 'analysis-table', false);
-  if (!data) return error ? <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p> : <p className="notice">Loading the analysis…</p>;
+  const controls = (
+    <section className="controls" aria-label="Days to count">
+      <div className="segments" role="group" aria-label="Days to count">
+        {PERIODS.map(([p, label]) => <button key={p} type="button" aria-pressed={p === period} onClick={() => setPeriod(p)}>{label}</button>)}
+      </div>
+    </section>
+  );
+  if (!data) return error ? <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p> : <div className="page"><div className="fill"><LoadingAnalysis /></div>{controls}</div>;
   if (!data.signups.length) return <p className="notice">No runbook has been loaded yet. The analysis appears here with the first one.</p>;
 
   const ranges = costRanges(data.signups.map((s) => s.runs));
@@ -59,11 +67,7 @@ export function Analysis({ session }: { session: Session }) {
           {savedAt ? <SavedNote at={savedAt} error={error} reload={reload} /> : <Checked at={at!} loading={loading} error={error} reload={reload} />}
         </div>
       </div>
-      <section className="controls" aria-label="Days to count">
-        <div className="segments" role="group" aria-label="Days to count">
-          {PERIODS.map(([p, label]) => <button key={p} type="button" aria-pressed={p === period} onClick={() => setPeriod(p)}>{label}</button>)}
-        </div>
-      </section>
+      {controls}
     </div>
   );
 }

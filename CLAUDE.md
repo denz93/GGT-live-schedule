@@ -142,6 +142,7 @@ Proposed:
 - Closing the run detail returns to the page where it was opened, such as Show-ups.
 - Changing the day never moves the date buttons or the rest of the layout.
 - What the API answered for a day (runs and show-ups), a run and the analysis is kept in the browser, and the site asks the server as little as possible.
+- While something loads, the page shows placeholders in the shape of what is coming, which blink softly, not the word "Loading". A long task, such as uploading a PDF, has a bar that fills up while the time left counts down, written like `1m15s`.
 - The run list and run detail also work without a connection, from a copy saved on the device, because a runbook does not change during a sign-up.
 
 Proposed:
@@ -155,6 +156,7 @@ Proposed:
 - The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over six hours old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
 - How long an answer is used without asking again (`web/src/answers.ts`): 5 minutes for today or tomorrow while there is no mark-up, 1 hour once it is in, and for later days; 24 hours for past days, run details and the analysis. A newer saved schedule that shows another mark-up ends it earlier. Show-ups and Analysis say when they were last checked and have a "Check again" button.
 - These answers include the names on the show-ups of the days a driver looked at. Like the saved copy, they are removed at logout or when the login ends. Without a connection they are shown as a saved copy.
+- The time left of an upload is an estimate (`web/src/upload-time.ts`), from the size of the file and how long earlier uploads in the same browser took. The very first one is a guess. The bar stops just short of the end until the answer is there, and says so when that takes longer.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
 - Design for phones first.
