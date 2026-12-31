@@ -67,7 +67,7 @@ test('reads a mark-up with 24-hour times', () => {
 test('reads the weekday mark-up, with other codes and columns', () => {
   const page = rotation([
     line(400, [34, 'Sample'], [171, 'Bo'], [1090, 'D1P0O2'], [1340, '04:30'], [1613, 'div0o1'], [1922, '17:00']),
-    line(450, [34, 'Test'], [171, 'Cy'], [1090, 'D1P01'], [1340, '05:00'], [1613, 'div01'], [1922, '17:00']),
+    line(450, [34, 'Test'], [171, 'Cy'], [1090, 'D1PO0O1'], [1340, '05:00'], [1613, 'div01'], [1922, '17:00']),
     line(500, [34, 'Example'], [174, 'Di'], [2082, '*']),
     line(550, [34, 'Other'], [174, 'Ed'], [1090, 'D1NP1'], [1340, '12:00'], [1613, 'div01'], [1922, '22:00']),
   ]);
@@ -81,6 +81,13 @@ test('reads the weekday mark-up, with other codes and columns', () => {
     ['Example Di', 'unavailable', null, null, null], ['Other Ed', 'show_up', 'D1NP1', 720, 1320],
   ]);
   assert.deepEqual(read.openRuns, [{ run: 22, fromDivision: 1, toDivision: 4, start: 977, end: 1493 }]);
+});
+
+test('reads show-up codes with a letter O beside or instead of a zero', () => {
+  const codes = ['D1PO01', 'D1P0O2', 'D1PO0O3', 'D1P04', 'D1P05', 'D1P06', 'D1P07', 'D1P08', 'D1P09', 'D1P1O'];
+  const read = parseMarkup([rotation(codes.map((code, i) => line(400 + i * 50, [34, 'Sample'], [171, 'Bo'], [1187, '05:00'], [1443, code], [1613, 'div01'], [1922, '17:00']))), open]);
+  assert.deepEqual(read.issues.filter((i) => i.severity === 'error'), []);
+  assert.deepEqual(read.showUps.map((s) => s.code), ['D1P01', 'D1P02', 'D1P03', 'D1P04', 'D1P05', 'D1P06', 'D1P07', 'D1P08', 'D1P09', 'D1P10']);
 });
 
 test('flags a mark-up that does not add up', () => {
