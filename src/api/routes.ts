@@ -1,3 +1,4 @@
+import { analysis } from './analysis.ts';
 import { confirmName, confirmScan, listNames, setSignupEnd, setup, status } from './admin.ts';
 import type { Handler } from './http.ts';
 import { plan } from './plan.ts';
@@ -9,6 +10,7 @@ export const mainRoutes: Record<string, Handler> = {
   'GET /api/run': run,
   'GET /api/schedule': schedule,
   'GET /api/plan': plan,
+  'GET /api/analysis': analysis,
   'GET /api/status': status,
   'POST /api/setup': setup,
   'POST /api/signup-end': setSignupEnd,

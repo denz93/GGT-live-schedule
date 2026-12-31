@@ -22,5 +22,6 @@ export default defineConfig({
   base: './',
   plugins: [react(), serviceWorker],
   build: { outDir: '../dist', emptyOutDir: true },
-  server: { proxy: { '/api': 'http://localhost:8787' } },
+  // The site also uses files in ../src and ../node_modules.
+  server: { fs: { allow: ['..'] }, proxy: { '/api': 'http://localhost:8787' } },
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { RunDetail, Segment } from '../../src/api/types.ts';
-import { savedRun, steps, type Step } from './schedule.ts';
+import { steps, type Step } from '../../src/steps.ts';
+import { savedRun } from './schedule.ts';
 import { useData, type Session } from './session.ts';
 import { clock, cost, divisionName, duration, longDate } from './time.ts';
 
