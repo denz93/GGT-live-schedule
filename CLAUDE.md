@@ -203,12 +203,11 @@ Proposed:
 
 ### 3b. Agreement (Decided)
 - Before using the site, a driver goes through every point of an agreement, one at a time, and agrees to each.
-- The points: the site uses the District's information and only shows it in another way, without altering it; and reading PDF files can lead to errors, so drivers use the site at their own risk; and the site is only for Golden Gate Transit employees in the Bus Division and must not be shared with outsiders. The wording is formal.
+- The points: the site uses the District's information and only shows it in another way, without altering it; and reading PDF files can lead to errors, so drivers use the site at their own risk; and the site is only for Golden Gate Transit employees in the Bus Division and must not be shared with outsiders; and possible runs are the site's own estimate, while the dispatcher decides. The wording is formal.
 - A driver who does not agree sees a screen that says they cannot use the site, with a button to open the agreement again.
 - The text appears letter by letter, so that drivers read it.
 
 Proposed (`web/src/agreement.tsx`):
-- A fourth point says that possible runs are the site's own estimate and that the dispatcher decides.
 - It comes after the login, once for each driver on each device. The answer stays in the browser, also after logout, and is not sent to the server. The coordinator is not asked.
 - "I agree" works only when the whole point is on the screen. A device set to reduce motion shows the text at once.
 - Until the driver has agreed, the site asks the server for nothing and saves no schedule.
