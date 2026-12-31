@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import type { RunDetail, Segment } from '../../src/api/types.ts';
+import type { Day, RunDetail, Segment, ShowUpRow } from '../../src/api/types.ts';
+import type { Possible } from '../../src/assign.ts';
 import { steps, type Step } from '../../src/steps.ts';
 import { savedRun } from './schedule.ts';
 import { useData, type Session } from './session.ts';
@@ -29,6 +30,14 @@ export function RunSheet({ session, date, run, possible, onClose }: { session: S
       </div>
     </dialog>
   );
+}
+
+/** Who may get an open run, for its detail. Null while the show-ups are not known. */
+export function driverNote(day: Day | null, possible: Possible[], run: number, me: ShowUpRow | null): string | null {
+  if (!day?.showUps.length) return null;
+  const driver = possible.find((p) => p.run.run === run)?.driver;
+  if (!driver) return 'No driver is left on the lists for this run.';
+  return `${driver === me ? 'You may get this run' : `${driver.name} (D${driver.division}) may get this run`}, by the order of the lists. The dispatcher decides.`;
 }
 
 function Facts({ run }: { run: RunDetail }) {

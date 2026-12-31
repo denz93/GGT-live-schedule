@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Day, Run, ShowUpRow } from '../../src/api/types.ts';
-import { NIGHT, possibleRuns, type Possible } from '../../src/assign.ts';
+import { NIGHT, possibleRuns } from '../../src/assign.ts';
 import { link } from './app.tsx';
 import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
 import { keepSaved, readSaved } from './offline.ts';
-import { RunSheet } from './run-sheet.tsx';
+import { driverNote, RunSheet } from './run-sheet.tsx';
 import { savedDay } from './schedule.ts';
 import { useData, usePreference, type Session } from './session.ts';
 import { clock, cost, daysBetween, duration, longDate, moment, shortClock, shortDate, useNow } from './time.ts';
@@ -56,16 +56,9 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
         </div>
         <input className="find" type="search" inputMode="numeric" placeholder="Run no." aria-label="Find a run by number" value={search} onChange={(e) => setSearch(e.target.value.replace(/\D/g, ''))} />
       </Controls>
-      {selected && <RunSheet session={session} date={date} run={selected} possible={data?.showUps.length ? driverNote(possible, selected, myRow) : null} onClose={() => { location.hash = link('runs', date); }} />}
+      {selected && <RunSheet session={session} date={date} run={selected} possible={driverNote(data, possible, selected, myRow)} onClose={() => { location.hash = link('runs', date); }} />}
     </div>
   );
-}
-
-/** Who may get an open run, for its detail. */
-function driverNote(possible: Possible[], run: number, me: ShowUpRow | null): string {
-  const driver = possible.find((p) => p.run.run === run)?.driver;
-  if (!driver) return 'No driver is left on the lists for this run.';
-  return `${driver === me ? 'You may get this run' : `${driver.name} (D${driver.division}) may get this run`}, by the order of the lists. The dispatcher decides.`;
 }
 
 /** The driver's own show-up and possible run. It is always there, so that the timeline does not move. */
@@ -152,7 +145,8 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
   const view = () => {
     const { scrollLeft, scrollTop, clientWidth } = scroller.current!;
     const pixels = MINUTE * parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const rowHeight = (list.current!.firstElementChild as HTMLElement).offsetHeight;
+    // Not `offsetHeight`: it is rounded, and over many rows that would push the row under the hours.
+    const rowHeight = list.current!.firstElementChild!.getBoundingClientRect().height;
     return { pixels, rowHeight, left: from + scrollLeft / pixels, right: from + (scrollLeft + clientWidth) / pixels, row: Math.min(Math.round(scrollTop / rowHeight), runs.length - 1) };
   };
   /** Only runs whose box fits in the time on the screen are clear. */
@@ -178,11 +172,11 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     if (runs.slice(row, row + rows).some((r) => r.start >= left && r.start + BOX <= right)) return;
     scrollTo({ left: (runs[row]!.start - from) * pixels - 8 }, behavior);
   };
-  /** Moves the rows to the first run in the time on the screen. */
+  /** Moves the rows so that the first run in the time on the screen is right below the hours. There is room below the last row for that. */
   const showRuns = (behavior: ScrollBehavior) => {
     const { left, rowHeight } = view();
     const first = runs.findIndex((r) => r.start >= left);
-    scrollTo({ top: (first < 0 ? runs.length : first) * rowHeight }, behavior);
+    scrollTo({ top: (first < 0 ? runs.length - 1 : first) * rowHeight }, behavior);
   };
   const settle = () => {
     const [r, s] = [rest.current, scroller.current];
@@ -191,8 +185,8 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     const { own } = r;
     Object.assign(r, { top: s.scrollTop, left: s.scrollLeft, own: false });
     if (own || (down < 2 && aside < 2)) return;
-    // After moving sideways the rows follow to the runs of that time.
-    (aside > down ? showRuns : showTime)(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+    // After moving sideways the rows follow to the runs of that time. A finger rarely moves straight, so a slanted movement counts too.
+    (aside * 2 > down ? showRuns : showTime)(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
   };
   const wait = () => {
     clearTimeout(rest.current.timer);
@@ -236,7 +230,7 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     // The possible run comes first when both do not fit on the screen.
     const time = Math.max(showUp.start! - TICK, own < 0 ? 0 : runs[own]!.start + BOX + 2 - (right - left));
     const row = own < 0 ? runs.findIndex((r) => r.start >= showUp.start!) : own - 1;
-    scrollTo({ left: (time - from) * pixels, top: (row < 0 ? runs.length : row) * rowHeight }, 'instant');
+    scrollTo({ left: (time - from) * pixels, top: (row < 0 ? runs.length - 1 : row) * rowHeight }, 'instant');
     Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft });
     mark();
   }, [showUp?.start, mine]);

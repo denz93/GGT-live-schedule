@@ -4,20 +4,23 @@ import type { AnalysisRun } from '../../src/api/types.ts';
 /** A normal week counts each run once for every day it operates. The others count each run of that service once. */
 export type Period = 'week' | AnalysisRun['dayType'];
 
-/** In cents, both ends included. */
+/** In whole dollars. A cost exactly at `to` belongs to the next range, except in the last one. */
 export interface CostRange { from: number; to: number }
 
 const RANGES = 5;
+/** Every range begins and ends at a multiple of this many dollars. */
+const EDGE = 5;
 const cents = (cost: string) => Math.round(Number(cost) * 100);
 
-/** Equal steps from the lowest to the highest cost of all shake-ups together, so that the counts can be compared. */
+/** Equal steps that cover the lowest to the highest cost of all shake-ups together, so that the counts can be compared. */
 export function costRanges(books: AnalysisRun[][]): CostRange[] {
-  const costs = books.flat().flatMap((r) => (r.cost === null ? [] : cents(r.cost)));
+  const costs = books.flat().flatMap((r) => (r.cost === null ? [] : Number(r.cost)));
   if (!costs.length) return [];
-  const min = Math.min(...costs);
+  const first = Math.floor(Math.min(...costs) / EDGE) * EDGE;
   const max = Math.max(...costs);
-  const starts = [...new Set(Array.from({ length: RANGES }, (_, i) => min + Math.ceil(((max - min) * i) / RANGES)))];
-  return starts.map((from, i) => ({ from, to: (starts[i + 1] ?? max + 1) - 1 }));
+  const step = Math.max(1, Math.ceil((max - first) / RANGES / EDGE)) * EDGE;
+  // When all costs are close together, fewer ranges already reach the highest one.
+  return Array.from({ length: RANGES }, (_, i) => ({ from: first + i * step, to: first + (i + 1) * step })).filter((r, i) => !i || r.from < max);
 }
 
 export interface Figures {
@@ -46,7 +49,7 @@ export function analyse(book: AnalysisRun[], period: Period, ranges: CostRange[]
     const cost = cents(r.cost);
     paidRuns += times;
     total += cost * times;
-    const range = ranges.findIndex((x) => cost >= x.from && cost <= x.to);
+    const range = ranges.findIndex((x, i) => cost < x.to * 100 || i === ranges.length - 1);
     if (range >= 0) counts[range]! += times;
   }
   const per = (sum: number, n: number) => (n ? sum / n : null);

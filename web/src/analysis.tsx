@@ -11,15 +11,16 @@ const PERIODS: [Period, string, string][] = [
   ['sunday', 'Sunday', 'Each Sunday and holiday run counts once.'],
 ];
 
-const money = (digits: number) => {
-  const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return (value: number) => format.format(value);
-};
-const dollars = money(0);
-const exact = money(2);
-const minutes = (value: number) => duration(Math.round(value));
+const round = (value: number, step: number) => Math.round(value / step) * step;
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const dollars = (value: number) => usd.format(value);
+/** What the numbers are rounded to, so that they are easy to compare: dollars and minutes. */
+const TOTAL_STEP = 100;
+const MINUTES_STEP = 10;
+const total = (value: number) => dollars(round(value, TOTAL_STEP));
+const minutes = (value: number) => duration(round(value, MINUTES_STEP));
 const fullDate = (date: string) => formatDate(date, { month: 'short', day: 'numeric', year: 'numeric' });
-const rangeText = (r: CostRange) => `${exact(r.from / 100)} – ${exact(r.to / 100)}`;
+const rangeText = (r: CostRange) => `${dollars(r.from)} – ${dollars(r.to)}`;
 
 type Shakeup = AnalysisSignup & { figures: Figures };
 
@@ -39,14 +40,14 @@ export function Analysis({ session }: { session: Session }) {
           <h1>Shake-up analysis</h1>
           <p className="sub">{PERIODS.find(([p]) => p === period)![2]}</p>
           <div className="charts">
-            <History title="Total cost" shakeups={shakeups} value={(f) => (f.paidRuns ? f.total : null)} format={dollars}
+            <History title="Total cost" shakeups={shakeups} value={(f) => (f.paidRuns ? f.total : null)} format={total} step={TOTAL_STEP}
               note={`All runs together, at the highest pay rate.${without ? ` Leaves out ${without} without a cost in the newest runbook.` : ''}`} />
-            <History title="Average cost per run" shakeups={shakeups} value={(f) => f.average} format={exact} step={0.01} note="Only runs with a cost in the runbook." />
+            <History title="Average cost per run" shakeups={shakeups} value={(f) => f.average} format={dollars} step={1} note="Only runs with a cost in the runbook." />
           </div>
           {ranges.length > 0 && <Ranges shakeups={shakeups} ranges={ranges} />}
           <div className="charts">
-            <History title="Average break per run" shakeups={shakeups} value={(f) => f.breakMin} format={minutes} note="30 minutes or more between two buses. A run without a break counts as 0." />
-            <History title="Average drive time per run" shakeups={shakeups} value={(f) => f.driveMin} format={minutes} note="Routes and deadheads by bus. Leaves out deadheads by car and riding along." />
+            <History title="Average break per run" shakeups={shakeups} value={(f) => f.breakMin} format={minutes} step={MINUTES_STEP} note="30 minutes or more between two buses. A run without a break counts as 0." />
+            <History title="Average drive time per run" shakeups={shakeups} value={(f) => f.driveMin} format={minutes} step={MINUTES_STEP} note="Routes and deadheads by bus. Leaves out deadheads by car and riding along." />
           </div>
           <Table shakeups={shakeups} ranges={ranges} />
         </div>
@@ -68,7 +69,7 @@ const LINE_SPAN = 0.03;
  * columns hardly differ in height. All shake-ups fit side by side. If that leaves no room for every value, the chosen
  * column shows its own.
  */
-function History({ title, note, shakeups, value, format, step = 1 }: { title: string; note: string; shakeups: Shakeup[]; value: (f: Figures) => number | null; format: (v: number) => string; /** What the shown values are rounded to. */ step?: number }) {
+function History({ title, note, shakeups, value, format, step }: { title: string; note: string; shakeups: Shakeup[]; value: (f: Figures) => number | null; format: (v: number) => string; /** What the shown values are rounded to. */ step: number }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const today = pacificNow().date;
   const values = shakeups.map((s) => value(s.figures));
@@ -165,7 +166,7 @@ function Ranges({ shakeups, ranges }: { shakeups: Shakeup[]; ranges: CostRange[]
           );
         })}
       </ol>
-      <p className="note">Five equal ranges from the lowest to the highest run cost of all shake-ups. They stay the same whichever days are counted. Runs without a cost are left out.</p>
+      <p className="note">Equal ranges that cover the lowest to the highest run cost of all shake-ups, with limits at multiples of $5. A cost exactly between two ranges counts in the higher one. The ranges stay the same whichever days are counted. Runs without a cost are left out.</p>
     </figure>
   );
 }
@@ -181,8 +182,8 @@ function Table({ shakeups, ranges }: { shakeups: Shakeup[]; ranges: CostRange[] 
           <tbody>
             {shakeups.toReversed().map(({ start, figures: f }) => (
               <tr key={start}>
-                <th scope="row">{fullDate(start)}</th><td>{f.runs}</td><td>{f.paidRuns}</td><td>{f.paidRuns ? exact(f.total) : 'N/A'}</td>
-                <td>{show(f.average, exact)}</td><td>{show(f.breakMin, minutes)}</td><td>{show(f.driveMin, minutes)}</td>
+                <th scope="row">{fullDate(start)}</th><td>{f.runs}</td><td>{f.paidRuns}</td><td>{f.paidRuns ? total(f.total) : 'N/A'}</td>
+                <td>{show(f.average, dollars)}</td><td>{show(f.breakMin, minutes)}</td><td>{show(f.driveMin, minutes)}</td>
                 {f.counts.map((c, i) => <td key={i}>{c}</td>)}
               </tr>
             ))}

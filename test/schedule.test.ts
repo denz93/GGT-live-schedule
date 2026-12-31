@@ -30,7 +30,7 @@ test('the analysis weighs each run by the days it operates, and leaves runs with
   const run = (dayType: AnalysisRun['dayType'], days: number, cost: string | null, breakMin: number, driveMin: number): AnalysisRun => ({ dayType, days, cost, breakMin, driveMin });
   const book = [run('weekday', 5, '100.10', 60, 300), run('weekday', 4, null, 0, 200), run('saturday', 1, '200.00', 30, 400), run('sunday', 1, '150.00', 0, 100)];
   const ranges = costRanges([book]);
-  assert.deepEqual(ranges, [{ from: 10010, to: 12007 }, { from: 12008, to: 14005 }, { from: 14006, to: 16003 }, { from: 16004, to: 18001 }, { from: 18002, to: 20000 }]);
+  assert.deepEqual(ranges, [{ from: 100, to: 120 }, { from: 120, to: 140 }, { from: 140, to: 160 }, { from: 160, to: 180 }, { from: 180, to: 200 }], 'the highest cost is in the last range');
   const week = analyse(book, 'week', ranges);
   assert.deepEqual([week.total, week.runs, week.paidRuns, week.counts], [850.5, 11, 7, [5, 0, 1, 0, 1]]);
   assert.equal(week.average, 850.5 / 7);
@@ -39,7 +39,11 @@ test('the analysis weighs each run by the days it operates, and leaves runs with
   const weekday = analyse(book, 'weekday', ranges);
   assert.deepEqual([weekday.total, weekday.runs, weekday.paidRuns, weekday.counts, weekday.breakMin, weekday.driveMin], [100.1, 2, 1, [1, 0, 0, 0, 0], 30, 250]);
   assert.equal(analyse([], 'week', ranges).average, null);
-  assert.deepEqual(costRanges([[run('sunday', 1, '9.99', 0, 0)]]), [{ from: 999, to: 999 }], 'one price is one range');
+  assert.deepEqual(costRanges([[run('sunday', 1, '9.99', 0, 0)]]), [{ from: 5, to: 10 }], 'one price is one range');
+  const odd = [run('sunday', 1, '303.20', 0, 0), run('sunday', 1, '324.99', 0, 0), run('sunday', 1, '325.00', 0, 0), run('sunday', 1, '421.75', 0, 0)];
+  const edges = costRanges([odd]);
+  assert.deepEqual(edges.map((r) => [r.from, r.to]), [[300, 325], [325, 350], [350, 375], [375, 400], [400, 425]]);
+  assert.deepEqual(analyse(odd, 'week', edges).counts, [2, 1, 0, 0, 1], 'a cost between two ranges counts in the higher one');
   assert.deepEqual(costRanges([[run('sunday', 1, null, 0, 0)]]), []);
 });
 
