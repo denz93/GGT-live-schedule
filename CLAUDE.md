@@ -114,6 +114,7 @@ Proposed:
 - Until the coordinator has checked a mark-up from a driver, Runs and Show-ups say so, and Show-ups gives the number of unclear points.
 - Anybody with a login can send anything, so the API trusts nothing: it copies field by field and repeats the checks of the reader (`src/api/file-input.ts`).
 - The same content is stored once. The API makes the fingerprint of a driver's file from what was read, so two scans of the same paper that read the same count as one file. A file that was here before never comes back by itself, also after the coordinator removed it.
+- Before reading a PDF, the browser asks with its fingerprint whether the same file is already saved. If it is, the page says so with its date and time, and nothing is read, sent or changed, also not its checked time (Decided). This counts for the coordinator too, except for an older or removed version, which comes back when the coordinator sends it.
 - A driver's file never replaces one that the coordinator has checked for the same day or shake-up. It waits under "Other versions from drivers", where the coordinator looks at it, uses it or ignores it. Everything loaded before drivers could upload counts as checked. Between drivers, the newest different version counts.
 - The seniority list decides who can log in, so one from a driver must share 70% of its names with the list closest in time. Otherwise only the coordinator can upload it.
 - Other limits for drivers: 15 new versions a day; a mark-up at most 7 days ahead, a hold-down list 14, a runbook or seniority list 150.

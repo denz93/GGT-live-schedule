@@ -136,6 +136,9 @@ export interface Status {
   signups: (Signup & { /** Whether the coordinator entered the last day. */ entered: boolean })[];
 }
 
+/** The file that is already here, with the time of the version that drivers see. Null when it is new. */
+export interface Known { file: Pick<LoadedFile, 'kind' | 'day' | 'at' | 'checked'> | null }
+
 /** What sending a file answers. */
 export interface LoadAnswer {
   /** `known`: this file was here before, so nothing changed. `waiting`: the coordinator had already checked another version. */

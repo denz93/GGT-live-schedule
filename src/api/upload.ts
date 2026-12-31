@@ -8,7 +8,7 @@ import { checkFile } from './file-input.ts';
 import { ApiError, readJson, type Handler } from './http.ts';
 import { withDb } from './pool.ts';
 import { pacificToday } from './today.ts';
-import type { LoadAnswer, ReviewIssue } from './types.ts';
+import type { Known, LoadAnswer, ReviewIssue } from './types.ts';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 /** A runbook is about 1 MB as JSON. Netlify accepts 6 MB. */
@@ -21,6 +21,33 @@ const AHEAD = { markup: 7, board: 14, runbook: 150, seniority: 150 };
 const SAME_DRIVERS = 0.7;
 
 const hash = (...parts: string[]) => parts.reduce((h, part) => h.update(part), createHash('sha256')).digest('hex');
+
+/** The version of the same file and day as `f` that drivers see. */
+const LIVE = `(SELECT l.id FROM source_file l WHERE l.kind = f.kind AND l.effective_date = f.effective_date AND l.confirmed_at IS NOT NULL ORDER BY l.confirmed_at DESC, l.id DESC LIMIT 1)`;
+
+/**
+ * `made_from` of a driver's file is only what the browser said. Once the coordinator has removed such a file, it does
+ * not count, so that a wrong one cannot keep the real file away.
+ */
+const MADE_FROM_COUNTS = '(f.uploaded_by IS NULL OR f.confirmed_at IS NOT NULL OR NOT f.checked)';
+
+/**
+ * Whether a PDF is already here, so that the browser need not read it. The coordinator gets a file only if it, or what
+ * was corrected from it, is what drivers see, because an older or removed version can be brought back by sending it.
+ */
+export const known: Handler = async (request, url): Promise<Known> => {
+  const { role } = requireSession(request);
+  const sha256 = url.searchParams.get('sha256') ?? '';
+  if (!SHA256.test(sha256)) throw new ApiError(400, 'Choose the file again.');
+  return withDb(async (db) => {
+    const found = (await db.query<Omit<NonNullable<Known['file']>, 'at'> & { at: Date }>(
+      `SELECT f.kind, f.effective_date::text AS day, coalesce(l.confirmed_at, f.imported_at) AS at, coalesce(l.checked, f.checked) AS checked
+       FROM source_file f LEFT JOIN source_file l ON l.id = ${LIVE}
+       WHERE (f.sha256 = $1 OR (f.made_from = $1 AND ${MADE_FROM_COUNTS})) AND ($2 OR l.id = f.id OR l.made_from = f.sha256)
+       ORDER BY f.confirmed_at DESC NULLS LAST LIMIT 1`, [sha256, role === 'driver'])).rows[0];
+    return { file: found ? { ...found, at: found.at.toISOString() } : null };
+  });
+};
 
 /**
  * Stores what a browser has read from a PDF: `{ sha256, data }`, where `sha256` is the fingerprint of the PDF or of the
@@ -46,7 +73,12 @@ async function fromCoordinator(db: ClientBase, data: Extracted, from: string): P
   const isText = data.kind === 'runbook' || data.kind === 'seniority';
   const sha256 = isText ? from : hash(from, JSON.stringify({ ...data, issues: [] }));
   const answer = await store(db, data, sha256, { confirm: true, madeFrom: from });
-  if (answer.result === 'known') await db.query('UPDATE source_file SET confirmed_at = clock_timestamp(), checked = true WHERE sha256 = $1', [sha256]);
+  if (answer.result === 'known') {
+    // The version that counts already keeps its time. An older or removed one comes back.
+    const back = await db.query(`UPDATE source_file f SET confirmed_at = clock_timestamp(), checked = true WHERE sha256 = $1 AND (NOT checked OR id IS DISTINCT FROM ${LIVE})`, [sha256]);
+    if (!back.rowCount) return answer;
+    answer.result = 'live';
+  }
   // The version that was corrected needs no answer any more. If its date was wrong, it must not stay on that day.
   await db.query(`UPDATE source_file SET checked = true, confirmed_at = CASE WHEN effective_date = $2 THEN confirmed_at END
     WHERE sha256 = $1 AND sha256 <> $3 AND NOT checked`, [from, effectiveDateOf(data), sha256]);
@@ -61,7 +93,9 @@ async function fromCoordinator(db: ClientBase, data: Extracted, from: string): P
 async function fromDriver(db: ClientBase, data: Extracted, claimed: string, driverId: string): Promise<LoadAnswer> {
   const sha256 = hash(JSON.stringify({ ...data, issues: [] }));
   const day = effectiveDateOf(data);
-  const known = await db.query('SELECT FROM source_file WHERE sha256 IN ($1, $2) OR (made_from = $2 AND checked)', [sha256, claimed]);
+  // The third one is how a scan from before drivers could upload was stored, if the coordinator had nothing to correct.
+  const known = await db.query(`SELECT FROM source_file f WHERE sha256 IN ($1, $2, $3) OR (made_from = $2 AND ${MADE_FROM_COUNTS})`,
+    [sha256, claimed, hash(claimed, JSON.stringify({ ...data, issues: [] }))]);
   if (known.rowCount) return { result: 'known', kind: data.kind, day, issues: [] };
 
   const last = pacificToday(new Date(Date.now() + AHEAD[data.kind] * 86_400_000));
@@ -69,7 +103,7 @@ async function fromDriver(db: ClientBase, data: Extracted, claimed: string, driv
   const today = await db.query(`SELECT FROM source_file WHERE uploaded_by = $1 AND imported_at > now() - interval '1 day'`, [driverId]);
   if (today.rowCount! >= MAX_A_DAY) throw new ApiError(429, 'You have sent many files today. Try again tomorrow, or ask the coordinator.');
   if (data.kind === 'seniority') await looksLikeOurs(db, data.entries.map((e) => e.name), day);
-  return store(db, data, sha256, { confirm: true, checked: false, uploadedBy: driverId });
+  return store(db, data, sha256, { confirm: true, checked: false, uploadedBy: driverId, madeFrom: claimed });
 }
 
 async function store(db: ClientBase, data: Extracted, sha256: string, options: LoadOptions): Promise<LoadAnswer> {

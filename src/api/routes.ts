@@ -3,7 +3,7 @@ import { confirmName, decideFile, listNames, openFile, setSignupEnd, setup, stat
 import type { Handler } from './http.ts';
 import { plan } from './plan.ts';
 import { day, run, schedule } from './schedule.ts';
-import { upload } from './upload.ts';
+import { known, upload } from './upload.ts';
 
 /** Everything except the two logins, which are functions of their own. */
 export const mainRoutes: Record<string, Handler> = {
@@ -15,6 +15,7 @@ export const mainRoutes: Record<string, Handler> = {
   'GET /api/status': status,
   'POST /api/setup': setup,
   'POST /api/signup-end': setSignupEnd,
+  'GET /api/known': known,
   'POST /api/upload': upload,
   'GET /api/file': openFile,
   'POST /api/file': decideFile,

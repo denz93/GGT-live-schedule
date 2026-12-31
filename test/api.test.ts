@@ -6,7 +6,7 @@ import { serve } from '../src/api/http.ts';
 import { coordinatorLogin, driverLogin } from '../src/api/login.ts';
 import { closePool } from '../src/api/pool.ts';
 import { mainRoutes } from '../src/api/routes.ts';
-import type { Analysis, Day, Plan, RunDetail, Schedule, Status } from '../src/api/types.ts';
+import type { Analysis, Day, Known, Plan, RunDetail, Schedule, Status } from '../src/api/types.ts';
 import { connect } from '../src/import/db.ts';
 import { loadExtracted } from '../src/import/load.ts';
 import type { RunDay } from '../src/import/types.ts';
@@ -111,7 +111,7 @@ test('the number of the list in effect and of the next one both count', options,
 
 test('nothing is shown without a login, and drivers cannot do what a coordinator does', options, async () => {
   const { token } = (await logIn('Sample Bo', 2)).body;
-  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'schedule', 'analysis', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names', 'file?id=1']) {
+  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'schedule', 'analysis', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names', 'file?id=1', 'known?sha256=x']) {
     assert.equal((await call('GET', path)).status, 401, path);
     assert.equal((await call('GET', path, { token: `${token}x` })).status, 401, path);
   }
@@ -332,6 +332,55 @@ test('a wrong date can be corrected, and then nothing stays on the wrong day', o
   }
 });
 
+test('a file that is already here is found by its fingerprint, and stays as it is', options, async () => {
+  const token = await coordinator();
+  const bo = (await logIn('Sample Bo', 2)).body.token as string;
+  const [text, scan, sent] = ['6'.repeat(64), '7'.repeat(64), '8'.repeat(64)];
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const markup = (serviceDate: string, run = 900) => ({ kind: 'markup', serviceDate, showUps: [], openRuns: [{ run, fromDivision: 2, toDivision: 2, start: 600, end: 900 }] });
+  const book = { kind: 'runbook', bookCode: 'NEW', effectiveDate: '2020-03-01', printed: null, issues: [], holidays: [], places: [{ code: 'Aaa', name: 'A Street' }],
+    rosters: [{ roster: 7, division: 1, groupRelief: false, week: [null, 7, 7, 7, 7, 7, null], holidays: [] }], runDays: [run(7, 'weekday', { end: 400, spread: 100, driving: 100 })] };
+  const send = async (who: string, sha256: string, data: unknown) => (await call('POST', 'upload', { token: who, body: { sha256, data } })).body;
+  const known = async (who: string, sha256: string) => (await call<Known>('GET', `known?sha256=${sha256}`, { token: who })).body.file;
+  const rows = async () => (await db.query('SELECT id, confirmed_at, checked FROM source_file ORDER BY id')).rows;
+  try {
+    assert.equal(await known(bo, text), null);
+    await send(token, text, book);
+    await send(token, scan, markup(at(3)));
+    await send(bo, sent, markup(at(4)));
+    const before = await rows();
+    for (const who of [token, bo]) {
+      assert.deepEqual([(await known(who, text))?.kind, (await known(who, scan))?.day, (await known(who, sent))?.checked], ['runbook', at(3), false]);
+      assert.equal((await send(who, text, book)).result, 'known');
+      assert.equal((await send(who, scan, markup(at(3)))).result, 'known');
+    }
+    assert.equal((await send(bo, sent, markup(at(4)))).result, 'known');
+    assert.deepEqual(await rows(), before, 'no new version, and the checked time stays');
+
+    // Scans from before drivers could upload have no made_from.
+    await db.query('UPDATE source_file SET made_from = NULL WHERE made_from = $1', [scan]);
+    assert.equal((await send(bo, scan, markup(at(3)))).result, 'known');
+    assert.deepEqual(await rows(), before);
+
+    // The PDF is still known after the coordinator corrected what was read from it.
+    const { id } = (await call<Status>('GET', 'status', { token })).body.files.find((f) => f.day === at(4))!;
+    await send(token, (await call('GET', `file?id=${id}`, { token })).body.sha256, markup(at(4), 901));
+    assert.deepEqual([(await known(bo, sent))?.checked, (await known(token, sent))?.checked], [true, true]);
+
+    // The coordinator can bring back what was removed. A driver whose browser claimed a wrong fingerprint does not block the real file.
+    const book2 = (await db.query('SELECT id FROM source_file WHERE sha256 = $1', [text])).rows[0].id;
+    await call('POST', 'file', { token, body: { id: book2, action: 'remove' } });
+    assert.equal(await known(token, text), null);
+    assert.equal((await send(bo, text, book)).result, 'known');
+    assert.equal((await send(token, text, book)).result, 'live');
+    await db.query('UPDATE source_file SET confirmed_at = NULL, checked = true WHERE made_from = $1', [sent]);
+    assert.equal(await known(bo, sent), null);
+    assert.equal((await call('GET', 'known?sha256=x', { token })).status, 400);
+  } finally {
+    await db.query('DELETE FROM source_file WHERE effective_date IN ($1, $2, $3)', ['2020-03-01', at(3), at(4)]);
+  }
+});
+
 test('what a driver sends is checked as strictly as a file', options, async () => {
   const token = await coordinator();
   const bo = (await logIn('Sample Bo', 2)).body.token as string;
@@ -360,7 +409,7 @@ test('what a driver sends is checked as strictly as a file', options, async () =
   await refused({ ...book, rosters: [{ ...book.rosters[0], week: [null, 8, 7, 7, 7, 7, null] }] }, /which the book does not list/);
   try {
     assert.equal((await send(book)).body.result, 'live');
-    assert.equal((await send(list('2020-03-01', ['Example Ann Marie', 'Sample Bo']))).body.result, 'live');
+    assert.equal((await send(list('2020-03-01', ['Example Ann Marie', 'Sample Bo']), bo, '5')).body.result, 'live');
     assert.equal((await send(book)).body.result, 'known');
     assert.equal((await send(book, token)).body.result, 'live', 'the coordinator confirms the file of a driver by sending it too');
     // One driver cannot fill the database.

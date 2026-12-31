@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LoadAnswer, LoadedFile, NameMatch, ReviewIssue, Status } from '../../src/api/types.ts';
+import type { Known, LoadAnswer, LoadedFile, NameMatch, ReviewIssue, Status } from '../../src/api/types.ts';
 import type { Board, Extracted, Markup } from '../../src/import/types.ts';
 import { link } from './app.tsx';
 import { LoadingUpload } from './loading.tsx';
@@ -23,6 +23,8 @@ type Step =
   | { at: 'read'; file: File; found: Read }
   /** `pdf` is the address of the scan on this device, null when the coordinator opens a version from the server. */
   | { at: 'scan'; pdf: string | null; scan: Scan }
+  /** `file` when the PDF was already here, so that it was not even read. */
+  | { at: 'known'; file: NonNullable<Known['file']> }
   | { at: 'done'; answer: LoadAnswer };
 
 const isScan = (read: Read): read is Scan => read.data.kind === 'markup' || read.data.kind === 'board';
@@ -35,6 +37,13 @@ function summary(data: Extracted): { day: string; text: string } {
     case 'markup': return { day: data.serviceDate, text: `${data.showUps.length} drivers, ${data.openRuns.length} open runs` };
     case 'board': return { day: data.listDate, text: `${data.entries.length} lines` };
   }
+}
+
+/** The bytes of a PDF and their fingerprint, by which the server knows the same file again. */
+async function fingerprint(file: File): Promise<{ pdf: Uint8Array<ArrayBuffer>; sha256: string }> {
+  const pdf = new Uint8Array(await file.arrayBuffer());
+  if (!new TextDecoder('latin1').decode(pdf.subarray(0, 1024)).includes('%PDF-')) throw new Error('This is not a PDF file.');
+  return { pdf, sha256: [...new Uint8Array(await crypto.subtle.digest('SHA-256', pdf))].map((b) => b.toString(16).padStart(2, '0')).join('') };
 }
 
 /** Keeps the screen on, because a phone that goes to sleep stops reading. Not every browser can. */
@@ -61,7 +70,7 @@ export function Upload({ session, onActive }: { session: Session; onActive: (act
   useEffect(() => {
     onActive(step.at !== 'choose');
     // Closing the page would stop the reading, or lose what was read.
-    if (step.at === 'choose' || step.at === 'done') return;
+    if (step.at === 'choose' || step.at === 'known' || step.at === 'done') return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
@@ -102,14 +111,19 @@ export function Upload({ session, onActive }: { session: Session; onActive: (act
 
   const read = (file: File) => attempt(async () => {
     if (file.size > MAX_BYTES) throw new Error('This file is too big. The limit is 20 MB.');
+    const { pdf, sha256 } = await fingerprint(file);
     setStep({ at: 'reading' });
+    // Without an answer the file is read, and the server looks again when it is sent.
+    const { file: same } = await request<Known>(`known?sha256=${sha256}`, session.token).catch(() => ({ file: null }));
+    if (same) return setStep({ at: 'known', file: same });
     const sleep = await stayAwake();
     try {
-      const work = hasPictures(await file.arrayBuffer()) ? 'scan' : 'text';
-      const found: Read = await timed(file, work, `Reading ${file.name}`, async () => {
+      const work = hasPictures(pdf.buffer) ? 'scan' : 'text';
+      const data = await timed(file, work, `Reading ${file.name}`, async () => {
         const reader = await import('./read-file.ts').catch(() => { throw new Error('The reader could not be loaded. Check your signal, reload the page and try again.'); });
-        return reader.readFile(file);
+        return reader.readFile(pdf);
       });
+      const found: Read = { sha256, data };
       // Logged out in the meantime.
       if (!here.current) return;
       if (coordinator && isScan(found)) {
@@ -149,7 +163,7 @@ export function Upload({ session, onActive }: { session: Session; onActive: (act
           <p>Mark-up, hold-down list, runbook or seniority list, as a PDF. Scans should be upright, at 300 dpi. The file is read on this device and stays on it.{!coordinator && ' It does not matter if somebody else has uploaded the same file.'}</p>
           {step.at === 'reading' ? (
             <>
-              {task && <ProgressBar task={task} />}
+              {task ? <ProgressBar task={task} /> : <p role="status">Looking whether this file is already here…</p>}
               <p className="keep" role="alert"><strong>Do not close this page or lock your phone</strong> until the file has been read. You can look at the other tabs here meanwhile.</p>
             </>
           ) : <label className="main file">
@@ -169,6 +183,14 @@ export function Upload({ session, onActive }: { session: Session; onActive: (act
           scan={step.scan} pdf={step.pdf} busy={busy} error={error} onCancel={() => { setError(null); setStep({ at: 'choose' }); }}
           onConfirm={(data) => attempt(async () => finish(await send({ sha256: step.scan.sha256, data })))}
         />
+      )}
+      {step.at === 'known' && (
+        <>
+          <AlreadyHere {...step.file} />
+          {coordinator && !step.file.checked && <p>A driver sent it. Go back to check it.</p>}
+          {coordinator && step.file.checked && canCorrect(step.file) && <p>To change something in it, go back and choose “Correct”.</p>}
+          <p className="actions"><button type="button" className="main" onClick={() => setStep({ at: 'choose' })}>Back</button></p>
+        </>
       )}
       {step.at === 'done' && (
         <>
@@ -206,9 +228,18 @@ function Found({ read, coordinator, task, busy, onSend, onCancel }: { read: Read
   );
 }
 
+function AlreadyHere({ kind, day, at, checked }: { kind: LoadedFile['kind']; day: string; at?: string; checked?: boolean }) {
+  return (
+    <>
+      <h1>This file already exists</h1>
+      <p>{KIND[kind]} {kind === 'markup' ? 'for' : 'from'} {longDate(day)} is saved{at && <>, {checked ? 'checked' : 'uploaded'} {moment(at)}</>}. Nothing was changed.</p>
+    </>
+  );
+}
+
 function Done({ answer: { kind, day, result, issues }, coordinator }: { answer: LoadAnswer; coordinator: boolean }) {
   const name = `${KIND[kind]} ${kind === 'markup' ? 'for' : 'from'} ${longDate(day)}`;
-  if (result === 'known' && !coordinator) return <><h1>Already here</h1><p>{name} was uploaded before, so nothing changed. Thank you.</p></>;
+  if (result === 'known') return <AlreadyHere kind={kind} day={day} />;
   if (result === 'waiting') return <><h1>Sent to the coordinator</h1><p>{name} is different from the one that the coordinator has checked. Drivers go on seeing the checked one until the coordinator has looked at yours.</p></>;
   return <><h1>{name} is live</h1>{!coordinator && <p>Thank you. All drivers can see it now.</p>}<Issues issues={issues} /></>;
 }
@@ -250,7 +281,7 @@ function Review({ scan, pdf, busy, error, onConfirm, onCancel }: { scan: Scan; p
 
 interface Tools { busy: boolean; onOpen: (file: LoadedFile) => void; onDecide: (file: LoadedFile, action: 'approve' | 'remove') => void }
 
-const canCorrect = (file: LoadedFile) => file.kind === 'markup' || file.kind === 'board';
+const canCorrect = (file: Pick<LoadedFile, 'kind'>) => file.kind === 'markup' || file.kind === 'board';
 const points = (n: number) => (n ? `, ${n} ${n === 1 ? 'point' : 'points'} to check` : '');
 
 /** Versions of drivers that differ from one the coordinator has checked. */
