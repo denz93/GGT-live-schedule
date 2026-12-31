@@ -6,7 +6,7 @@ import { serve } from '../src/api/http.ts';
 import { coordinatorLogin, driverLogin } from '../src/api/login.ts';
 import { closePool } from '../src/api/pool.ts';
 import { mainRoutes } from '../src/api/routes.ts';
-import type { Day, Plan, RunDetail, Schedule } from '../src/api/types.ts';
+import type { Analysis, Day, Plan, RunDetail, Schedule } from '../src/api/types.ts';
 import { upload } from '../src/api/upload.ts';
 import { connect } from '../src/import/db.ts';
 import { loadExtracted } from '../src/import/load.ts';
@@ -112,7 +112,7 @@ test('the number of the list in effect and of the next one both count', options,
 
 test('nothing is shown without a login, and drivers cannot do what a coordinator does', options, async () => {
   const { token } = (await logIn('Sample Bo', 2)).body;
-  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'schedule', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names']) {
+  for (const path of ['day?date=2027-02-01', 'run?date=2027-02-01&run=7', 'schedule', 'analysis', 'plan?from=2027-02-01&to=2027-02-02', 'status', 'names']) {
     assert.equal((await call('GET', path)).status, 401, path);
     assert.equal((await call('GET', path, { token: `${token}x` })).status, 401, path);
   }
@@ -193,6 +193,27 @@ test('the schedule to save has the same runs as each day, and names nobody', opt
     assert.equal(savedRun(saved, at(1), 12), null);
   } finally {
     await db.query(`DELETE FROM source_file WHERE kind = 'markup' AND effective_date = $1`, [at(3)]);
+  }
+});
+
+test('the analysis has every shake-up with a runbook, in its newest version', options, async () => {
+  const { token } = (await logIn('Sample Bo', 2)).body;
+  const read = async () => (await call<Analysis>('GET', 'analysis', { token })).body.signups;
+  const only = await read();
+  assert.deepEqual(only.map((s) => [s.start, s.end, s.runs.length]), [['2020-01-05', '2099-01-03', 3]], 'a seniority list alone has no runs');
+  assert.deepEqual(only[0]!.runs.filter((r) => r.cost === null).length, 1);
+
+  const block = (no: string, kind: 'trip' | 'deadhead' | 'car' | 'ride', leave: number, arrive: number) => ({ kind, block: no, route: null, trip: null, places: ['D1'], leave, arrive });
+  const book = (runDays: RunDay[]) => ({ kind: 'runbook' as const, bookCode: 'NEXT', effectiveDate: '2098-01-05', printed: null, issues: [], holidays: [], places: [], rosters: [], runDays });
+  try {
+    await loadExtracted(db, book([run(7, 'weekday')]), '4'.repeat(64), { confirm: true });
+    await loadExtracted(db, book([run(9, 'weekday', { weekdays: [1, 2, 3, 4], segments: [
+      block('1', 'trip', 300, 400), block('1', 'deadhead', 400, 410), block('9', 'car', 410, 420), block('2', 'trip', 480, 500), block('3', 'ride', 505, 520)] })]), '5'.repeat(64), { confirm: true });
+    const both = await read();
+    assert.deepEqual(both.map((s) => [s.start, s.end]), [['2020-01-05', '2098-01-04'], ['2098-01-05', '2099-01-03']]);
+    assert.deepEqual(both[1]!.runs, [{ dayType: 'weekday', days: 4, cost: '40.50', breakMin: 60, driveMin: 130 }]);
+  } finally {
+    await db.query(`DELETE FROM source_file WHERE sha256 IN (repeat('4', 64), repeat('5', 64))`);
   }
 });
 

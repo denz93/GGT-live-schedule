@@ -1,0 +1,168 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Analysis as Answer, AnalysisSignup } from '../../src/api/types.ts';
+import { analyse, costRanges, type CostRange, type Figures, type Period } from './analysis-data.ts';
+import { useData, usePreference, type Session } from './session.ts';
+import { duration, formatDate, pacificNow, shortDate } from './time.ts';
+
+const PERIODS: [Period, string, string][] = [
+  ['week', 'Full week', 'A normal week without holidays. A run counts once for every day it operates.'],
+  ['weekday', 'Weekday', 'Each weekday run counts once.'],
+  ['saturday', 'Saturday', 'Each Saturday run counts once.'],
+  ['sunday', 'Sunday', 'Each Sunday and holiday run counts once.'],
+];
+
+const money = (digits: number) => {
+  const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return (value: number) => format.format(value);
+};
+const dollars = money(0);
+const exact = money(2);
+const minutes = (value: number) => duration(Math.round(value));
+const fullDate = (date: string) => formatDate(date, { month: 'short', day: 'numeric', year: 'numeric' });
+const rangeText = (r: CostRange) => `${exact(r.from / 100)} – ${exact(r.to / 100)}`;
+
+type Shakeup = AnalysisSignup & { figures: Figures };
+
+export function Analysis({ session }: { session: Session }) {
+  const { data, error, reload } = useData<Answer>('analysis', session.token);
+  const [period, setPeriod] = usePreference<Period>(session, 'analysis-period', 'week');
+  if (!data) return error ? <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p> : <p className="notice">Loading the analysis…</p>;
+  if (!data.signups.length) return <p className="notice">No runbook has been loaded yet. The analysis appears here with the first one.</p>;
+
+  const ranges = costRanges(data.signups.map((s) => s.runs));
+  const shakeups = data.signups.map((s) => ({ ...s, figures: analyse(s.runs, period, ranges) }));
+  const without = shakeups.at(-1)!.figures.runs - shakeups.at(-1)!.figures.paidRuns;
+  return (
+    <div className="page">
+      <div className="fill">
+        <div className="analysis">
+          <h1>Shake-up analysis</h1>
+          <p className="sub">{PERIODS.find(([p]) => p === period)![2]}</p>
+          <div className="charts">
+            <History title="Total cost" shakeups={shakeups} value={(f) => (f.paidRuns ? f.total : null)} format={dollars}
+              note={`All runs together, at the highest pay rate.${without ? ` Leaves out ${without} without a cost in the newest runbook.` : ''}`} />
+            <History title="Average cost per run" shakeups={shakeups} value={(f) => f.average} format={exact} step={0.01} note="Only runs with a cost in the runbook." />
+          </div>
+          {ranges.length > 0 && <Ranges shakeups={shakeups} ranges={ranges} />}
+          <div className="charts">
+            <History title="Average break per run" shakeups={shakeups} value={(f) => f.breakMin} format={minutes} note="30 minutes or more between two buses. A run without a break counts as 0." />
+            <History title="Average drive time per run" shakeups={shakeups} value={(f) => f.driveMin} format={minutes} note="Routes and deadheads by bus. Leaves out deadheads by car and riding along." />
+          </div>
+          <Table shakeups={shakeups} ranges={ranges} />
+        </div>
+      </div>
+      <section className="controls" aria-label="Days to count">
+        <div className="segments" role="group" aria-label="Days to count">
+          {PERIODS.map(([p, label]) => <button key={p} type="button" aria-pressed={p === period} onClick={() => setPeriod(p)}>{label}</button>)}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** One column for each shake-up, all from zero, with its value on top. It scrolls sideways when there are many. */
+function History({ title, note, shakeups, value, format, step = 1 }: { title: string; note: string; shakeups: Shakeup[]; value: (f: Figures) => number | null; format: (v: number) => string; /** What the shown values are rounded to. */ step?: number }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => { scroller.current!.scrollLeft = scroller.current!.scrollWidth; }, [shakeups.length]);
+  const today = pacificNow().date;
+  const values = shakeups.map((s) => value(s.figures));
+  const top = Math.max(...values.map((v) => v ?? 0)) || 1;
+  const last = values.at(-1) ?? null;
+  const before = values.at(-2) ?? null;
+  return (
+    <figure className="chart">
+      <figcaption>
+        <h2>{title}</h2>
+        {last !== null && before !== null && <p>{change(last, before, format, step)} since {fullDate(shakeups.at(-2)!.start)}</p>}
+      </figcaption>
+      <div className="columns" ref={scroller} tabIndex={0} role="group" aria-label={`${title} by shake-up`}>
+        <ol>
+          {shakeups.map((s, i) => (
+            <li key={s.start}>
+              <div className="plot">
+                <b>{values[i] === null ? 'N/A' : format(values[i]!)}</b>
+                <i style={{ height: `${((values[i] ?? 0) / top) * 100}%` }} />
+              </div>
+              <span>{shortDate(s.start)}<small>{s.start.slice(0, 4)}{s.start > today ? ', next' : !s.end || s.end >= today ? ', now' : ''}</small></span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <p className="note">{note}</p>
+    </figure>
+  );
+}
+
+/** The difference of the two values as they are shown, so that it agrees with the columns. */
+function change(now: number, before: number, format: (v: number) => string, step: number): string {
+  if (now === before) return 'No change';
+  const size = Math.abs(Math.round(now / step) - Math.round(before / step)) * step;
+  const percent = before ? ` (${Math.abs(((now - before) / before) * 100).toFixed(1)}%)` : '';
+  return `${now > before ? 'Up' : 'Down'} ${size ? format(size) : 'slightly'}${percent}`;
+}
+
+/** Two shake-ups side by side. The newest and the one before it, until somebody chooses others. */
+function Ranges({ shakeups, ranges }: { shakeups: Shakeup[]; ranges: CostRange[] }) {
+  const [chosen, setChosen] = useState<[string?, string?]>([]);
+  const find = (start: string | undefined, fallback: number) => shakeups.find((s) => s.start === start) ?? shakeups.at(fallback);
+  const pair = [find(chosen[0], -2), find(chosen[1], -1)].filter((s) => s !== undefined);
+  const shown = shakeups.length > 1 ? pair : pair.slice(-1);
+  const top = Math.max(...shown.flatMap((s) => s.figures.counts)) || 1;
+  const pick = (i: number, start: string) => setChosen(i ? [pair[0]!.start, start] : [start, pair[1]!.start]);
+  return (
+    <figure className="chart ranges">
+      <figcaption>
+        <h2>Runs by cost</h2>
+        <div className="pair">
+          {shown.map((s, i) => (
+            <label key={i}><i className={`series${i + 1}`} />
+              {shown.length > 1
+                ? <select aria-label={i ? 'Compare with' : 'Shake-up'} value={s.start} onChange={(e) => pick(i, e.target.value)}>{shakeups.map((x) => <option key={x.start} value={x.start}>{fullDate(x.start)}</option>)}</select>
+                : fullDate(s.start)}
+            </label>
+          ))}
+        </div>
+      </figcaption>
+      <ol>
+        {ranges.map((r, i) => {
+          const difference = shown.length > 1 ? shown[1]!.figures.counts[i]! - shown[0]!.figures.counts[i]! : null;
+          return (
+            <li key={r.from}>
+              <p><strong>{rangeText(r)}</strong>{difference !== null && <span>{difference ? `${Math.abs(difference)} ${difference > 0 ? 'more' : 'fewer'}` : 'Same'}</span>}</p>
+              {shown.map((s, k) => (
+                <div className="bar" key={k}>
+                  <i className={`series${k + 1}`} style={{ width: `calc((100% - 3rem) * ${s.figures.counts[i]! / top})` }} />
+                  <b><span className="hidden">{fullDate(s.start)}: </span>{s.figures.counts[i]}</b>
+                </div>
+              ))}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="note">Five equal ranges from the lowest to the highest run cost of all shake-ups. They stay the same whichever days are counted. Runs without a cost are left out.</p>
+    </figure>
+  );
+}
+
+function Table({ shakeups, ranges }: { shakeups: Shakeup[]; ranges: CostRange[] }) {
+  const show = (v: number | null, format: (v: number) => string) => (v === null ? 'N/A' : format(v));
+  return (
+    <details className="chart">
+      <summary>All numbers in a table</summary>
+      <div className="wide-table">
+        <table>
+          <thead><tr><th>Shake-up</th><th>Runs</th><th>With a cost</th><th>Total cost</th><th>Average cost</th><th>Average break</th><th>Average drive</th>{ranges.map((r) => <th key={r.from}>{rangeText(r)}</th>)}</tr></thead>
+          <tbody>
+            {shakeups.toReversed().map(({ start, figures: f }) => (
+              <tr key={start}>
+                <th scope="row">{fullDate(start)}</th><td>{f.runs}</td><td>{f.paidRuns}</td><td>{f.paidRuns ? exact(f.total) : 'N/A'}</td>
+                <td>{show(f.average, exact)}</td><td>{show(f.breakMin, minutes)}</td><td>{show(f.driveMin, minutes)}</td>
+                {f.counts.map((c, i) => <td key={i}>{c}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}

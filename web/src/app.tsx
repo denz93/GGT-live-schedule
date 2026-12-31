@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Analysis } from './analysis.tsx';
 import { Login } from './login.tsx';
 import { MyCalendar } from './my-calendar.tsx';
 import { clearSaved, keepSaved } from './offline.ts';
@@ -8,7 +9,7 @@ import { ShowUps } from './show-ups.tsx';
 import { pacificNow } from './time.ts';
 import { Upload } from './upload.tsx';
 
-export type View = 'runs' | 'show-ups' | 'mine' | 'upload';
+export type View = 'runs' | 'show-ups' | 'analysis' | 'mine' | 'upload';
 export interface Route { view: View; date: string; run: number | null }
 
 /** My calendar is switched off until the owner decides what to do with it. The page itself is still there. */
@@ -18,7 +19,7 @@ const MY_CALENDAR: boolean = false;
 function readRoute(): Route {
   const [view, date, run] = location.hash.replace(/^#\/?/, '').split('/');
   return {
-    view: (['runs', 'show-ups', 'mine', 'upload'] as const).find((v) => v === view) ?? 'runs',
+    view: (['runs', 'show-ups', 'analysis', 'mine', 'upload'] as const).find((v) => v === view) ?? 'runs',
     date: /^20\d\d-\d\d-\d\d$/.test(date ?? '') && !Number.isNaN(Date.parse(date!)) ? date! : pacificNow().date,
     run: /^\d{1,5}$/.test(run ?? '') ? Number(run) : null,
   };
@@ -55,7 +56,7 @@ export function App() {
 
   if (!session) return <Login onLogin={change} />;
 
-  const tabs: [View, string][] = [['runs', 'Runs'], ['show-ups', 'Show-ups']];
+  const tabs: [View, string][] = [['runs', 'Runs'], ['show-ups', 'Show-ups'], ['analysis', 'Analysis']];
   if (session.role === 'coordinator') tabs.push(['upload', 'Upload']);
   else if (MY_CALENDAR) tabs.push(['mine', 'My calendar']);
   const view = tabs.some(([v]) => v === route.view) ? route.view : 'runs';
@@ -75,6 +76,7 @@ export function App() {
       <main>
         {view === 'runs' && <Runs session={session} date={route.date} selected={route.run} />}
         {view === 'show-ups' && <ShowUps session={session} date={route.date} />}
+        {view === 'analysis' && <Analysis session={session} />}
         {view === 'mine' && session.role === 'driver' && <MyCalendar session={session} date={route.date} />}
         {view === 'upload' && <Upload session={session} />}
       </main>

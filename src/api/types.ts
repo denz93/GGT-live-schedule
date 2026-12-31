@@ -68,6 +68,21 @@ export interface Schedule {
   books: Record<string, Book>;
 }
 
+/** One run of a runbook, with only what the shake-up analysis needs. */
+export interface AnalysisRun {
+  dayType: 'weekday' | 'saturday' | 'sunday';
+  /** On how many days of a normal week it operates. */
+  days: number;
+  cost: string | null;
+  breakMin: number;
+  /** Driving a bus, with or without passengers. Not driving a car, and not riding along. */
+  driveMin: number;
+}
+export interface AnalysisSignup extends Signup { runs: AnalysisRun[] }
+
+/** Every shake-up that has a runbook, the oldest first. */
+export interface Analysis { signups: AnalysisSignup[] }
+
 export type PlanKind = 'show_up' | 'run' | 'off' | 'unavailable' | 'board' | 'unknown';
 
 export interface PlanDay {

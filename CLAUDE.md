@@ -165,7 +165,21 @@ Proposed:
 - When the papers do not say, as for most holidays, show "not known" instead of a guess.
 - A driver's name on a scan counts only after the coordinator matched it to the seniority list, on the upload page.
 
-### 5. Hosting (Decided)
+### 5. Shake-up analysis (Decided)
+- A history chart of the total cost of all runs, and one of the average cost per run, for every shake-up.
+- All run costs in five ranges between the lowest and the highest cost, with the number of runs in each range compared between shake-ups.
+- History charts of the average break per run and the average drive time per run. Drive time leaves out deadheads by car.
+
+Proposed:
+- It is a tab for every driver, like the run costs themselves. It reads only runbooks: no mark-ups, no holidays.
+- The default is a normal week, where a run counts once for every day it operates, because shake-ups differ in length and the last one has no known end. A choice at the bottom counts one weekday, Saturday or Sunday instead.
+- Runs without pay in the runbook are left out of the costs and ranges, but count in the breaks and drive time.
+- The ranges are equal steps over the costs of all shake-ups together, so a new runbook with a new lowest or highest cost moves them.
+- A break is the same as in the run detail. A run without a break counts as 0. Drive time is trips and deadheads by bus, not DHP and not "duties as assigned".
+- Columns start at zero, so that small changes do not look big. The change is written above them.
+- It needs a connection. `GET /api/analysis` sends one line per run without its number.
+
+### 6. Hosting (Decided)
 - The site is a single page application on GitHub Pages. Use hash routing or a 404 fallback, because Pages serves only static files.
 - The small backend API runs on Netlify.
 - The database is the owner's PostgreSQL 18 cloud service.
@@ -190,7 +204,7 @@ Sources: [function configuration](https://docs.netlify.com/build/functions/confi
 
 ### Design
 - Use Netlify Functions in TypeScript, in `netlify/functions/`. Netlify Server is not needed: it is for connections that stay open.
-- Endpoints: driver login, runs for a day, run detail, the schedule to save on the device, personal calendar, coordinator login, upload, review and confirm.
+- Endpoints: driver login, runs for a day, run detail, the schedule to save on the device, shake-up analysis, personal calendar, coordinator login, upload, review and confirm.
 - Upload flow: receive the PDF, read it, send the result back to the coordinator to correct, store it once confirmed, then show it to drivers.
 - Send the scan only to our own function. Do not send it to an outside OCR or AI service without the owner's approval, because it holds names.
 - The uploaded PDF is not stored.
