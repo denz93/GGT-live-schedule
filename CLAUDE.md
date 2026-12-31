@@ -48,14 +48,15 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - A file whose effective date is not a Sunday is refused.
 
 ### Runbook: changes each sign-up
-- Known: December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
+- Known: September 2026 (effective 2026-09-13), December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
 - PDF with real text; `pdftotext -layout` reads it.
 - Holds the days each run operates, holiday service, and for each run and day type: blocks, routes, trips, places, times, on-duty time, spread, paid hours, and pay at four rate steps.
-- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. The site shows them like any other run, without a filter or a mark (Decided).
+- Each book has 94 or 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. The site shows them like any other run, without a filter or a mark (Decided).
 - Traps:
   - "MONDAY THROUGH FRIDAY EXCEPT HOLIDAY EXCEPT FRIDAY" means Monday to Thursday. Ten of the 11 extra board runs are like this, so Friday has 85 runs.
   - An `x` after a time means after midnight: `1253x` is 12:53 a.m. the next day.
   - The place list can wrap onto the next line.
+  - Typed remarks such as "DH @ 9:15am has 1 DHP" can sit beside a trip (September 2026). They are not part of the run and are not stored.
   - Only the first and last time of each trip is given, not the times between.
   - Holidays can run Sunday/holiday service or weekday service. Take it from the book's holiday table, not from the calendar.
 
