@@ -22,7 +22,8 @@ export function parseRunbook(pages: TextLine[][]): Runbook {
 
   const head = runPages[0]?.map((l) => l.text).join('\n') ?? '';
   const effectiveDate = parseDate(/Effective: (\S+)/.exec(head)?.[1] ?? '');
-  const bookCode = /Roster set: (\S+)/.exec(head)?.[1];
+  // The R can start a hair outside the page, where pdf.js skips it. The September 2026 book does this.
+  const bookCode = /oster set: (\S+)/.exec(head)?.[1];
   if (!effectiveDate || !bookCode) throw new Error('Could not read the effective date and book code from the runbook.');
   if (weekdayOf(effectiveDate) !== 0) issues.push(notSunday(effectiveDate));
   for (const page of runPages) {
@@ -169,6 +170,16 @@ function dayTypeOf(header: string): { dayType: DayType; weekdays: number[] } | n
 
 const inColumn = (items: TextItem[], from: number, to: number) => items.filter((i) => i.x >= from && i.x < to);
 
+/**
+ * Removes the typed remarks beside some trips, such as "DH @ 9:15am has 1 DHP": how many drivers ride along.
+ * They sit beside a trip or slightly above it, and are not part of the run.
+ */
+function withoutNotes(line: TextLine): TextLine[] {
+  const items = line.items.filter((i) => !/^DH @ \d{1,2}:\d{2}[ap]m has \d+ DHPs?$/.test(i.text));
+  if (items.length === line.items.length) return [line];
+  return items.length ? [{ ...line, items, text: items.map((i) => i.text).join(' ') }] : [];
+}
+
 function parseRuns(pages: TextLine[][], issues: Issue[]) {
   const runDays: RunDay[] = [];
   const driverOff = new Map<number, string>();
@@ -181,7 +192,7 @@ function parseRuns(pages: TextLine[][], issues: Issue[]) {
       issues.push({ severity: 'error', where: `page ${page[0]?.page}`, message: 'Run table header not found' });
       continue;
     }
-    for (const line of page.slice(top + 1)) {
+    for (const line of page.slice(top + 1).flatMap(withoutNotes)) {
       if (line.text.startsWith('HASTUS')) continue;
       const where = `page ${line.page}`;
       const bad = (message: string) => issues.push({ severity: 'error', where, message: `${message}: ${line.text}` });

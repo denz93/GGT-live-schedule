@@ -87,6 +87,17 @@ test('reports misreads instead of loading them', () => {
   assert.match(errors([duty(WEEK), runPage(1, RUN_7)]), /Holiday table not found/);
 });
 
+test('ignores remarks beside trips, and a clipped first letter in the page heading', () => {
+  const remark: Item = [590, 'DH @ 11:15pm has 2 DHP'];
+  const noted = RUN_7.flatMap((r, i) => (i === 4 ? [[...r, remark]] : i === 5 ? [[remark], r] : [r]));
+  const clipped = runPage(1, noted).map((l) => ({ ...l, text: l.text.replace('Roster', 'oster') }));
+  const plain = parseRunbook([title, duty(WEEK), runPage(1, RUN_7)]);
+  const book = parseRunbook([title, duty(WEEK), clipped]);
+  assert.deepEqual(book.issues, []);
+  assert.equal(book.bookCode, '27-TST');
+  assert.deepEqual(book.runDays, plain.runDays);
+});
+
 const seniority = (rows: Item[][]) => page(1, [[[225, 'FULL‐TIME SENIORITY LIST']], [[215, 'Signup Effective: January 3, 2027']], ...rows, [[50, 'Revised: 12/28/2026']]]);
 const numeric = (rows: Item[][]) => page(2, [[[280, 'Numeric List']], [[245, 'Signup Effective: January 3, 2027']], ...rows]);
 
