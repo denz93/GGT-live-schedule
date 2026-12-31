@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Agreement } from './agreement.tsx';
 import { Analysis } from './analysis.tsx';
 import { Login } from './login.tsx';
 import { MyCalendar } from './my-calendar.tsx';
@@ -28,16 +29,22 @@ export const link = (view: View, date: string, run?: number) => `#/${view}/${dat
 
 export function App() {
   const [session, setSession] = useState(loadSession);
-  const [route, setRoute] = useState(readRoute);
   const change = (next: Session | null) => { saveSession(next); setSession(next); };
-  const token = session?.token;
+  const logOut = () => change(null);
+
+  useEffect(() => { onExpired.run = logOut; }, []);
+  useEffect(() => { if (!session) void clearSaved(); }, [session]);
+
+  if (!session) return <Login onLogin={change} />;
+  return <Agreement session={session} onLogout={logOut}><Site session={session} onLogout={logOut} /></Agreement>;
+}
+
+function Site({ session, onLogout }: { session: Session; onLogout: () => void }) {
+  const { token } = session;
+  const [route, setRoute] = useState(readRoute);
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
-    if (!token) {
-      void clearSaved();
-      return;
-    }
     const keep = () => document.visibilityState === 'visible' && void keepSaved(token);
     keep();
     document.addEventListener('visibilitychange', keep);
@@ -51,11 +58,8 @@ export function App() {
   useEffect(() => {
     const update = () => setRoute(readRoute());
     addEventListener('hashchange', update);
-    onExpired.run = () => change(null);
     return () => removeEventListener('hashchange', update);
   }, []);
-
-  if (!session) return <Login onLogin={change} />;
 
   const tabs: [View, string][] = [['runs', 'Runs'], ['show-ups', 'Show-ups'], ['analysis', 'Analysis'], ['upload', 'Upload']];
   if (session.role === 'driver' && MY_CALENDAR) tabs.push(['mine', 'My calendar']);
@@ -70,7 +74,7 @@ export function App() {
         </nav>
         <div className="who">
           <span>{session.role === 'driver' ? session.driver.name : 'Coordinator'}</span>
-          <button type="button" className="quiet" onClick={() => change(null)}>Log out</button>
+          <button type="button" className="quiet" onClick={onLogout}>Log out</button>
         </div>
       </header>
       <main>
