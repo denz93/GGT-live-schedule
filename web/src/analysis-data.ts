@@ -7,7 +7,7 @@ export type Period = 'week' | AnalysisRun['dayType'];
 /** In whole dollars. A cost exactly at `to` belongs to the next range, except in the last one. */
 export interface CostRange { from: number; to: number }
 
-const RANGES = 5;
+export const RANGES = 5;
 /** Every range begins and ends at a multiple of this many dollars. */
 const EDGE = 5;
 const cents = (cost: string) => Math.round(Number(cost) * 100);
@@ -54,6 +54,23 @@ export function analyse(book: AnalysisRun[], period: Period, ranges: CostRange[]
   }
   const per = (sum: number, n: number) => (n ? sum / n : null);
   return { runs, paidRuns, total: total / 100, average: per(total / 100, paidRuns), breakMin: per(breaks, runs), driveMin: per(driving, runs), counts };
+}
+
+/** What the runs of one shake-up cost, in dollars. The average is the one of a normal week, as in the analysis. */
+export interface CostScale { min: number; max: number; average: number }
+
+export function costScale(book: AnalysisRun[]): CostScale | null {
+  const costs = book.flatMap((r) => (r.cost === null ? [] : Number(r.cost)));
+  const { average } = analyse(book, 'week', []);
+  return average === null ? null : { min: Math.min(...costs), max: Math.max(...costs), average };
+}
+
+/** 1 to 5: in which of five equal steps between the lowest and the highest cost it is. Exactly between two counts as the higher one. */
+export function costLevel(cost: string, { min, max }: CostScale): number {
+  const [low, high, value] = [min, max, Number(cost)].map((x) => Math.round(x * 100)) as [number, number, number];
+  // All runs cost the same.
+  if (high <= low) return Math.ceil(RANGES / 2);
+  return Math.max(1, Math.min(RANGES, Math.floor(((value - low) * RANGES) / (high - low)) + 1));
 }
 
 /** A change below this part of the average is too small to be called a trend. */
