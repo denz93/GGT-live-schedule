@@ -114,6 +114,8 @@ const MINUTE = 0.25;
 /** Room for a box, in minutes. The text of the longest box is a little narrower. */
 const BOX = 38;
 const TICK = 15;
+/** Room for the left half of the word above the show-up, in minutes. */
+const YOU = 6;
 const rem = (minutes: number) => `${minutes * MINUTE}rem`;
 
 const Moon = ({ label }: { label?: string }) => <i className="moon" role={label && 'img'} aria-label={label} />;
@@ -135,7 +137,7 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
   // A run stays on the day it started, so just after midnight yesterday's late runs still have the line.
   const minute = daysBetween(date, now.date) * 1440 + now.seconds / 60;
   // The scale covers every start of the day, so that it does not jump when the filter changes.
-  const starts = [...all.map((r) => r.start), ...(showUp ? [showUp.start!] : [])];
+  const starts = [...all.map((r) => r.start), ...(showUp ? [showUp.start! - YOU] : [])];
   const from = Math.floor(Math.min(...starts) / 60) * 60;
   const live = minute >= from && minute <= Math.max(...all.map((r) => r.end));
   const to = Math.ceil((Math.max(...starts, live ? minute : 0) + BOX) / TICK) * TICK;
@@ -158,6 +160,7 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     const { left, right, pixels } = view();
     const rows = [...list.current!.children] as HTMLElement[];
     const widths = rows.map((row) => (row.lastElementChild as HTMLElement).offsetWidth / pixels);
+    scroller.current!.classList.toggle('past', showUp !== null && showUp.start! < left);
     runs.forEach((r, i) => rows[i]!.classList.toggle('out', r.start < left || r.start + widths[i]! > right));
   };
   const scrollTo = (to: { left?: number; top?: number }, behavior: ScrollBehavior) => {
@@ -208,6 +211,8 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft, own: false });
     mark();
     addEventListener('resize', mark);
+    // The boxes get their real width only with the site's own font.
+    void document.fonts.ready.then(() => scroller.current && mark());
     return () => removeEventListener('resize', mark);
   }, [runs, from]);
   useLayoutEffect(() => {
@@ -223,6 +228,7 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     return () => clearTimeout(rest.current.timer);
   }, []);
   useLayoutEffect(() => {
+    mark();
     // Another day than today opens at the driver's show-up and possible run, unless the person has already moved the page.
     if (!showUp || live || selected || rest.current.moved) return;
     const { pixels, rowHeight, left, right } = view();
@@ -243,7 +249,8 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
             {from < NIGHT && <b style={{ width: rem(Math.min(to, NIGHT) - from) }}><span>Day runs</span></b>}
             {to > NIGHT && <b className="night"><span><Moon />Night runs, from 11:00a</span></b>}
           </div>
-          {showUp && <b className="showup" style={{ left: rem(showUp.start! - from), width: rem(Math.min(showUp.end!, to) - showUp.start!) }}><span>You: {shortClock(showUp.start!)}–{shortClock(showUp.end!)}</span></b>}
+          {showUp && <b className="showup" style={{ left: rem(showUp.start! - from) }}>You</b>}
+          {showUp && <b className="earlier">You</b>}
           {ticks.map((t) => <span key={t} className={t % 60 ? '' : 'full'} style={{ left: rem(t - from) }}>{t % 60 ? shortClock(t).slice(0, -1) : shortClock(t).replace(':00', '')}</span>)}
           {live && <time className="flag" style={{ left: `max(2.9rem, ${rem(minute - from)})` }}>{clock(Math.floor(minute)).replace(' ', `:${String(now.seconds % 60).padStart(2, '0')} `)}</time>}
         </div>

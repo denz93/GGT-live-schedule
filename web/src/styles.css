@@ -115,11 +115,17 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .moon { display: inline-block; flex: none; width: .7em; height: .7em; border-radius: 50%; box-shadow: inset -.22em -.1em 0 0 currentColor; }
 .shifts .moon { margin-right: .35em; }
 .flag { position: absolute; bottom: 0; translate: -50% 0; background: var(--orange); color: light-dark(#fff, #14100e); font: 700 .95rem/1 var(--condensed); padding: .35rem .45rem; border-radius: 4px 4px 0 0; white-space: nowrap; }
-/* The driver's own show-up: a line over the hours, and a mark down the rows where it begins. */
+/* The driver's own show-up: "You" with an arrow above the hours, and a line down from it. */
 .personal { --axis: 4.5rem; }
-.showup { position: absolute; top: 1.35rem; height: 1.25rem; background: var(--mine); color: light-dark(#fff, #0f1a21); font: 600 .9rem/1.25rem var(--condensed); border-radius: 0 3px 3px 0; }
-.showup span { position: sticky; left: 0; padding: 0 .4rem; white-space: nowrap; }
-.mine-from { position: absolute; inset-block: var(--axis) 0; width: 3px; background: var(--mine); }
+.showup { position: absolute; top: 1.3rem; translate: -50% 0; color: var(--mine); font: 700 1rem/1 var(--condensed); }
+.showup::before { content: ''; position: absolute; top: 1.35rem; left: 50%; width: 3px; height: 1.9rem; translate: -50% 0; background: var(--mine); }
+.showup::after { content: ''; position: absolute; top: 1rem; left: 50%; translate: -50% 0; border: .4rem solid transparent; border-block: .5rem solid var(--mine); border-bottom: 0; }
+/* Pinned to the edge while the show-up is earlier than the time on the screen. */
+.earlier { position: sticky; left: .4rem; display: none; width: max-content; padding-top: 1.35rem; color: var(--mine); font: 700 1rem/1 var(--condensed); }
+.earlier::before { content: ''; display: inline-block; margin-right: .25rem; border: .35rem solid transparent; border-inline: 0 solid var(--mine); border-right-width: .5rem; }
+.past .earlier { display: block; }
+.past .showup { visibility: hidden; }
+.mine-from { position: absolute; inset-block: var(--axis) 0; width: 3px; margin-left: -1.5px; background: var(--mine); }
 .run.mine { box-shadow: 0 0 0 3px var(--mine); }
 .possible { margin-top: .75rem; padding: .5rem .75rem; border-radius: 6px; background: var(--green); font-weight: 500; }
 .tick { position: absolute; inset-block: var(--axis) 0; width: 1px; background: var(--line); opacity: .6; }

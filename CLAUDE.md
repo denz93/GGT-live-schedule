@@ -152,7 +152,7 @@ Proposed:
 - Open runs go to the drivers in the order of the mark-up's list, top to bottom.
 - A run that starts before a driver's show-up goes to the next driver on the list. The driver who was passed over is first in line for the next run.
 - Each division's open runs go to its own drivers first. When a division has no driver left for a run, a driver of another division can be relocated there.
-- The timeline marks the show-up time of the driver who is logged in, once the day's mark-up is in.
+- The timeline marks the show-up time of the driver who is logged in, once the day's mark-up is in. It marks only the start, with an arrow and the word "You", not the time until the show-up ends.
 
 Proposed (`src/assign.ts`):
 - The runs of a division are handed out by start time, which is also their order on both sample mark-ups. A start equal to the show-up counts as in time.
@@ -160,7 +160,7 @@ Proposed (`src/assign.ts`):
 - Relocation comes after every division has covered its own runs. Drivers come from the nearest division first, in list order. Travel time is not counted.
 - Every driver gets at most one run. The runs x51 to x55 to and from San Francisco count as separate runs.
 - When no driver is left for a run, the site says so. It never shows an estimate as certain: the words are "possible run", and the page says that the dispatcher decides.
-- The driver's own line above the timeline gives the show-up and the possible run. The run's box has a green frame, and the show-up is a green bar under the hours with a line down the rows. A day other than today opens there.
+- The driver's own line above the timeline gives the show-up and the possible run. The run's box has a green frame, and a green line runs down the rows from the show-up arrow. While the show-up is earlier than the time on the screen, the arrow waits at the left edge and points that way. A day other than today opens there.
 - The Show-ups page lists every driver's possible run, and the detail of an open run says who may get it.
 - The saved copy names no drivers, so all of this needs a connection.
 
