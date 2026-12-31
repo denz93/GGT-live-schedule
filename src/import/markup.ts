@@ -49,10 +49,13 @@ const division = (text: string) => {
   return m ? Number(m[1]) : null;
 };
 
-/** A show-up code: division, one or two letters and a number, such as D1WP1, D1P01 or D1NP1. */
+/**
+ * A show-up code: division, one or two letters and a number, such as D1WP1, D1P01 or D1NP1.
+ * The text reader can add the letter O before, after or on both sides of a zero: `D1PO0O7` is D1P07.
+ */
 const showUpCode = (text: string) => {
-  const m = /^(D\d[A-NP-Z]{1,2})([\dO]{1,3})$/.exec(text);
-  const number = m?.[2]!.replace(/0?O/g, '0');
+  const m = /^(D\d[A-NP-Z]{1,2})([\dO]{1,4})$/.exec(text);
+  const number = m?.[2]!.replace(/[0O]*O[0O]*/g, '0');
   return number && /^\d{1,2}$/.test(number) ? `${m![1]}${number}` : null;
 };
 
