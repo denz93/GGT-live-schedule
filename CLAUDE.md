@@ -203,7 +203,7 @@ Proposed:
 
 ### 3b. Agreement (Decided)
 - Before using the site, a driver goes through every point of an agreement, one at a time, and agrees to each.
-- The points: the site uses the District's information and only shows it in another way, without altering it; and reading PDF files can lead to errors, so drivers use the site at their own risk; and the site is only for Golden Gate Transit employees in the Bus Division and must not be shared with outsiders; and possible runs are the site's own estimate, while the dispatcher decides. The wording is formal.
+- The points: the site uses the District's information and only shows it in another way, without altering it; and reading PDF files can lead to errors, so drivers use the site at their own risk; and the site is only for Golden Gate Transit drivers in the Bus Division and must not be shared with outsiders; and possible runs are the site's own estimate, while the dispatcher decides. The wording is formal.
 - A driver who does not agree sees a screen that says they cannot use the site, with a button to open the agreement again.
 - The text appears letter by letter, so that drivers read it.
 - A progress bar, not text, shows which point the driver is at. It has one part for each point.

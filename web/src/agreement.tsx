@@ -4,7 +4,7 @@ import { usePreference, type Session } from './session.ts';
 const POINTS = [
   'This website presents information that the District makes available to its drivers, in a different format that is intended to be easier to understand. It does not alter or manipulate that information in any way.',
   'The information is extracted from PDF files by software, and this process may introduce errors. You use this website at your own risk.',
-  'This website is intended solely for Golden Gate Transit employees in the Bus Division. You may not share it, or any information on it, with anyone outside that group.',
+  'This website is intended solely for Golden Gate Transit drivers in the Bus Division. You may not share it, or any information on it, with anyone outside that group.',
   'Possible run assignments shown on this website are estimates made by the website itself. The dispatcher makes all final assignments.',
 ];
 /** Raise this when the meaning of a point changes, so that every driver is asked again. */
