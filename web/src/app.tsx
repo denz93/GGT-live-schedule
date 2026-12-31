@@ -11,6 +11,9 @@ import { Upload } from './upload.tsx';
 export type View = 'runs' | 'show-ups' | 'mine' | 'upload';
 export interface Route { view: View; date: string; run: number | null }
 
+/** My calendar is switched off until the owner decides what to do with it. The page itself is still there. */
+const MY_CALENDAR: boolean = false;
+
 /** The page is in the address after `#`: `#/runs/2027-01-10/36`. GitHub Pages only ever sees the part before it. */
 function readRoute(): Route {
   const [view, date, run] = location.hash.replace(/^#\/?/, '').split('/');
@@ -52,7 +55,9 @@ export function App() {
 
   if (!session) return <Login onLogin={change} />;
 
-  const tabs: [View, string][] = [['runs', 'Runs'], ['show-ups', 'Show-ups'], session.role === 'driver' ? ['mine', 'My calendar'] : ['upload', 'Upload']];
+  const tabs: [View, string][] = [['runs', 'Runs'], ['show-ups', 'Show-ups']];
+  if (session.role === 'coordinator') tabs.push(['upload', 'Upload']);
+  else if (MY_CALENDAR) tabs.push(['mine', 'My calendar']);
   const view = tabs.some(([v]) => v === route.view) ? route.view : 'runs';
 
   return (

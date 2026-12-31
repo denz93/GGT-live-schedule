@@ -16,6 +16,28 @@ export function parseTime(text: string): number | null {
   return base + (m[3] === 'p' ? 720 : m[3] === 'x' ? 1440 : 0);
 }
 
+/** Longer than any run or show-up. An end that would make it longer is a mistake, not a time after midnight. */
+const LONGEST = 16 * 60;
+
+/** A time in 24-hour notation: `7:05`, `23:00`, or `1300` without the colon when the hour cannot be a 12-hour one. */
+export const is24Hour = (text: string) => /^(\d{1,2}:\d{2}|(1[3-9]|2\d)\d{2})$/.test(text.trim());
+
+/**
+ * Reads a time of the mark-up, in either notation: `437a` or `4:37a`, and `13:00`. 24-hour notation does not say
+ * whether an end is after midnight, so give the start as `after`: `0:53` after `16:10` is 1493.
+ */
+export function parseClock(text: string, after: number | null = null): number | null {
+  const plain = text.trim().toLowerCase();
+  if (!is24Hour(plain)) return parseTime(plain.replace(/^(\d{1,2}):(\d{2})([apx])$/, '$1$2$3'));
+  const digits = plain.replace(':', '');
+  const hour = Number(digits.slice(0, -2));
+  const minute = Number(digits.slice(-2));
+  // Some schedules count on after midnight: 24:53.
+  if (hour > 29 || minute > 59) return null;
+  const time = hour * 60 + minute;
+  return after !== null && time <= after && time + 1440 - after <= LONGEST ? time + 1440 : time;
+}
+
 /** Reads `8h36` as 516 minutes. */
 export function parseDuration(text: string): number | null {
   const m = /^(\d{1,3})h(\d{2})$/.exec(text.trim());

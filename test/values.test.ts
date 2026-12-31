@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pemLines } from '../src/import/db.ts';
-import { divisionOf, nameKey, parseDate, parseDayMonth, parseDaysOff, parseDuration, parseMoney, parseTime } from '../src/import/values.ts';
+import { divisionOf, nameKey, parseClock, parseDate, parseDayMonth, parseDaysOff, parseDuration, parseMoney, parseTime } from '../src/import/values.ts';
 
 test('times', () => {
   assert.equal(parseTime('437a'), 277);
@@ -10,6 +10,16 @@ test('times', () => {
   assert.equal(parseTime('1200x'), 1440);
   assert.equal(parseTime('1253x'), 1493);
   for (const bad of ['1360p', '000a', '1300p', '437', '43p7', '']) assert.equal(parseTime(bad), null, bad);
+});
+
+test('times of the mark-up, with a letter or in 24-hour notation', () => {
+  const read = (...texts: string[]) => texts.map((t) => parseClock(t));
+  assert.deepEqual(read('437a', '7:00a', '7:00P', '12:53x', '12:00a'), [277, 420, 1140, 1493, 0]);
+  assert.deepEqual(read('7:00', '07:00', '13:00', '23:00', '0:15', '24:53', '1300'), [420, 420, 780, 1380, 15, 1493, 780]);
+  assert.deepEqual(read('13:00p', '13:60', '30:00', '700', '1200', '3000', '7:0', 'OFF', ''), Array(9).fill(null));
+  assert.equal(parseClock('00:53', 970), 1493, 'an end after midnight');
+  assert.equal(parseClock('5:30', 420), 330, 'but not a shift of 22 hours');
+  assert.equal(parseClock('515a', 420), 315, 'a letter already says it');
 });
 
 test('durations and money', () => {

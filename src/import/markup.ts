@@ -1,7 +1,7 @@
 import { crop, darkestChannel, findRules, findSlope, lightestChannel, prepareCell, straighten, type Gray, type Rgb } from './images.ts';
 import type { Ocr, OcrWord } from './ocr.ts';
 import type { Issue, Markup, OpenRun, ShowUp } from './types.ts';
-import { parseDate, parseTime, WEEKDAYS, weekdayOf } from './values.ts';
+import { is24Hour, parseClock, parseDate, WEEKDAYS, weekdayOf } from './values.ts';
 
 /** One page after text recognition: its lines of words, and the heights of the rules that split the table. */
 export interface MarkupPage {
@@ -29,11 +29,11 @@ export async function readMarkup(scans: Rgb[], ocr: Ocr): Promise<Markup> {
 
 /** Reads a doubtful time or number a second time with only the characters it can hold. */
 async function readAgain(word: OcrWord, image: Gray, ocr: Ocr, issues: Issue[], page: number) {
-  const isTime = parseTime(word.text) !== null;
+  const isTime = parseClock(word.text) !== null;
   if (word.confidence >= SURE || (!isTime && !/^\d{1,4}$/.test(word.text))) return;
   const pad = 8;
   const cell = crop(image, Math.max(0, word.x0 - pad), Math.max(0, word.y0 - pad), Math.min(image.width, word.x1 + pad), Math.min(image.height, word.y1 + pad));
-  const second = await ocr.line(prepareCell(cell), isTime ? '0123456789apx' : '0123456789');
+  const second = await ocr.line(prepareCell(cell), isTime ? '0123456789:apx' : '0123456789');
   if (second.text !== word.text) {
     issues.push({ severity: 'review', where: `page ${page}`, message: `Unclear value: read as "${word.text}" and as "${second.text}"` });
   }
@@ -85,7 +85,7 @@ export function parseMarkup(pages: MarkupPage[]): Markup {
         const row = {
           run: /^\d{1,4}$/.test(run ?? '') ? Number(run) : null,
           fromDivision: division(from ?? ''), toDivision: division(to ?? ''),
-          start: parseTime(start ?? ''), end: parseTime(end ?? ''),
+          start: parseClock(start ?? ''), end: parseClock(end ?? '', parseClock(start ?? '')),
         };
         if (rest.length || Object.values(row).includes(null)) error(`Open run not understood: ${line.map((w) => w.text).join(' ')}`);
         else openRuns.push(row as OpenRun);
@@ -111,7 +111,7 @@ export function parseMarkup(pages: MarkupPage[]): Markup {
       const row: ShowUp = { division: Number(board), position: i + 1, section, name, status: 'blank', code: null, start: null, end: null };
       const bad: string[] = [];
       for (const cell of cells) {
-        const time = parseTime(cell.text);
+        const time = parseClock(cell.text, row.start);
         if (time !== null && row.start === null) row.start = time;
         else if (time !== null && row.end === null) row.end = time;
         else if (/^D\dW[A-Z]\d{1,2}$/.test(cell.text)) row.code = cell.text;
@@ -131,6 +131,14 @@ export function parseMarkup(pages: MarkupPage[]): Markup {
       showUps.push(row);
     });
   });
+
+  // In a mark-up with times such as 7:00p, a plain 7:00 may have lost its letter.
+  const clocks = pages.flatMap((page, index) => page.lines.flat().map((w) => ({ text: w.text, where: `page ${index + 1}` }))).filter((w) => parseClock(w.text) !== null);
+  if (clocks.some((w) => !is24Hour(w.text))) {
+    for (const { text, where } of clocks) {
+      if (is24Hour(text) && /^(0?[1-9]|1[0-2]):/.test(text)) issues.push({ severity: 'review', where, message: `${text} has no a or p, so it was read as a 24-hour time` });
+    }
+  }
 
   if (!serviceDate) throw new Error('Could not read the date of the mark-up.');
   if (!hasOpenRuns) issues.push({ severity: 'review', where: 'mark-up', message: 'No page of open runs' });

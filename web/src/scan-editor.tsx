@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import type { Board, BoardEntry, Markup, OpenRun, ShowUp } from '../../src/import/types.ts';
-import { parseTime } from '../../src/import/values.ts';
+import { parseClock } from '../../src/import/values.ts';
 import { DIVISIONS, paperTime } from './time.ts';
 
 const replace = <T,>(rows: T[], index: number, change: Partial<T>) => rows.map((r, i) => (i === index ? { ...r, ...change } : r));
 const without = <T,>(rows: T[], index: number) => rows.filter((_, i) => i !== index);
 
-/** A time as the paper prints it. While it cannot be read it is null, which the server refuses. */
-function TimeInput({ value, label, onChange }: { value: number | null; label: string; onChange: (value: number | null) => void }) {
+/** A time, typed as `437a`, `4:37a` or `16:37`. An end can be after midnight, so it needs the start as `after`. While it cannot be read it is null, which the server refuses. */
+function TimeInput({ value, label, after = null, onChange }: { value: number | null; label: string; after?: number | null; onChange: (value: number | null) => void }) {
   const [text, setText] = useState(paperTime(value));
   return (
     <input
-      className="time" aria-label={label} value={text} spellCheck={false} autoCapitalize="none" aria-invalid={parseTime(text.toLowerCase()) === null}
-      onChange={(e) => { setText(e.target.value); onChange(parseTime(e.target.value.toLowerCase())); }}
+      className="time" aria-label={label} value={text} spellCheck={false} autoCapitalize="none" aria-invalid={parseClock(text) === null}
+      onChange={(e) => { setText(e.target.value); onChange(parseClock(e.target.value, after)); }}
     />
   );
 }
@@ -48,7 +48,7 @@ export function MarkupEditor({ data, onChange }: { data: Markup; onChange: (data
               <td><NumberInput label="Run" value={r.run} onChange={(run) => changeOpen(replace(open, i, { run: run ?? 0 }))} /></td>
               <td><DivisionSelect label="From division" value={r.fromDivision} onChange={(fromDivision) => changeOpen(replace(open, i, { fromDivision }))} /></td>
               <td><TimeInput label="Start" value={r.start} onChange={(start) => changeOpen(replace(open, i, { start: start as number }))} /></td>
-              <td><TimeInput label="End" value={r.end} onChange={(end) => changeOpen(replace(open, i, { end: end as number }))} /></td>
+              <td><TimeInput label="End" value={r.end} after={r.start} onChange={(end) => changeOpen(replace(open, i, { end: end as number }))} /></td>
               <td><DivisionSelect label="To division" value={r.toDivision} onChange={(toDivision) => changeOpen(replace(open, i, { toDivision }))} /></td>
               <td><button type="button" className="quiet" aria-label={`Remove run ${r.run}`} onClick={() => changeOpen(without(open, i))}>Remove</button></td>
             </tr>
@@ -74,7 +74,7 @@ export function MarkupEditor({ data, onChange }: { data: Markup; onChange: (data
                   {s.status === 'show_up' ? (
                     <>
                       <td><TimeInput label="Start" value={s.start} onChange={(start) => changeUps(replace(ups, i, { start }))} /></td>
-                      <td><TimeInput label="End" value={s.end} onChange={(end) => changeUps(replace(ups, i, { end }))} /></td>
+                      <td><TimeInput label="End" value={s.end} after={s.start} onChange={(end) => changeUps(replace(ups, i, { end }))} /></td>
                     </>
                   ) : <td colSpan={2} />}
                   <td><button type="button" className="quiet" aria-label={`Remove ${s.name}`} onClick={() => changeUps(without(ups, i))}>Remove</button></td>
