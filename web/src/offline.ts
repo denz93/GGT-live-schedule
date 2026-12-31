@@ -3,7 +3,8 @@ import { loadSession, request } from './session.ts';
 
 export interface Saved extends Schedule { savedAt: string }
 
-const CACHE = 'xb-data';
+/** Everything in here is removed at logout. */
+export const CACHE = 'xb-data';
 const KEY = 'schedule';
 const FRESH_MS = 60 * 60_000;
 

@@ -1,16 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Day, Run, ShowUpRow } from '../../src/api/types.ts';
 import { NIGHT, possibleRuns } from '../../src/assign.ts';
+import { costLevel, RANGES, type CostScale } from './analysis-data.ts';
 import { link } from './app.tsx';
 import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
+import { useCostScale } from './cost-scale.ts';
 import { keepSaved, readSaved } from './offline.ts';
 import { driverNote, RunSheet } from './run-sheet.tsx';
 import { savedDay } from './schedule.ts';
 import { useData, usePreference, type Session } from './session.ts';
-import { clock, cost, daysBetween, duration, longDate, moment, shortClock, shortDate, useNow } from './time.ts';
+import { clock, daysBetween, duration, longDate, moment, shortClock, shortDate, useNow } from './time.ts';
 
 export function Runs({ session, date, selected }: { session: Session; date: string; selected: number | null }) {
   const { data, error, savedAt, reload } = useData<Day>(`day?date=${date}`, session.token, (s) => savedDay(s, date));
+  const scale = useCostScale(session.token, data?.signup?.start ?? null);
   const [divisions, setDivisions] = useDivisions(session);
   const [only, setOnly] = usePreference<'open' | null>(session, 'only', null);
   const [search, setSearch] = useState('');
@@ -48,7 +51,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
           <button type="button" className="quiet" onClick={() => { setSearch(''); setOnly(null); setDivisions([]); }}>Show all runs</button>
         </p>
       )}
-      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} driver={me !== null} showUp={myRow?.status === 'show_up' ? myRow : null} mine={myRun?.run ?? null} /> : <div className="fill" />}
+      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} driver={me !== null} showUp={myRow?.status === 'show_up' ? myRow : null} mine={myRun?.run ?? null} scale={scale} /> : <div className="fill" />}
       <Controls view="runs" date={date}>
         <div className="filters">
           <DivisionPicker chosen={divisions} onChange={setDivisions} label="Divisions where the run starts" />
@@ -124,9 +127,21 @@ interface TimelineProps {
   showUp: ShowUpRow | null;
   /** The run this driver may get. */
   mine: number | null;
+  /** What the runs of this shake-up cost. */
+  scale: CostScale | null;
 }
 
-function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineProps) {
+/** The cost in whole dollars, with an arrow when it is above the average of the shake-up. */
+function Cost({ cost, scale }: { cost: string; scale: CostScale | null }) {
+  return <span className="cost">{scale && Number(cost) > scale.average && <i role="img" aria-label="Above average" />}${Math.round(Number(cost))}</span>;
+}
+
+/** Fills up with the cost: one part for the cheapest fifth of the scale, all five for the most expensive one. */
+function CostBar({ level }: { level: number }) {
+  return <span className="cost-bar" role="img" aria-label={`Cost level ${level} of ${RANGES}`}>{Array.from({ length: RANGES }, (_, i) => <i key={i} className={i < level ? 'full' : ''} />)}</span>;
+}
+
+function Timeline({ all, runs, date, selected, driver, showUp, mine, scale }: TimelineProps) {
   const now = useNow();
   // A run stays on the day it started, so just after midnight yesterday's late runs still have the line.
   const minute = daysBetween(date, now.date) * 1440 + now.seconds / 60;
@@ -229,8 +244,8 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
     void document.fonts.ready.then(again);
     return () => removeEventListener('resize', again);
   }, [runs, from]);
-  // The present time moves off or onto the screen by itself too.
-  useLayoutEffect(mark, [Math.floor(minute), live]);
+  // The present time moves off or onto the screen by itself too, and the cost bars can come a little later.
+  useLayoutEffect(mark, [Math.floor(minute), live, scale]);
   useLayoutEffect(() => {
     // Once, on opening the day: go to the run asked for, or to the present time and the runs that start next.
     const asked = runs.find((r) => r.run === selected);
@@ -278,8 +293,9 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineP
             <li key={r.run}>
               <i style={{ width: rem(r.start - from) }} />
               <a className={`run${r.start >= NIGHT ? ' night' : ''}${r.open ? ' open' : ''}${r.run === mine ? ' mine' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
-                <span className="line"><b>{r.run}</b>{r.start >= NIGHT && <Moon label="Night run" />}{r.open && <em>{r.run === mine ? 'You?' : 'Open'}</em>}<span>{cost(r.cost)}</span></span>
+                <span className="line"><b>{r.run}</b>{r.start >= NIGHT && <Moon label="Night run" />}{r.open && <em>{r.run === mine ? 'You?' : 'Open'}</em>}{r.cost !== null && <Cost cost={r.cost} scale={scale} />}</span>
                 <span className="line"><span><strong>{shortClock(r.start)}</strong>–{shortClock(r.end)}</span><span>{r.onDuty === null ? 'hours N/A' : duration(r.onDuty)}</span></span>
+                {r.cost !== null && scale && <CostBar level={costLevel(r.cost, scale)} />}
               </a>
             </li>
           ))}
