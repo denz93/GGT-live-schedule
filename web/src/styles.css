@@ -9,6 +9,7 @@
   --water: light-dark(#173543, #0a1318);
   --run: light-dark(#c6d8e2, #2c4857);
   --green: light-dark(#a9d6c4, #1f5a4c);
+  --mine: light-dark(#0b7a5c, #4fcfa8);
   --night: light-dark(#d2c8ee, #453d73);
   --orange: light-dark(#c33d14, #f0683c);
   --open: light-dark(#c33d14, #b63c16);
@@ -40,6 +41,8 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .notice { margin: .75rem 1rem; max-width: 65ch; }
 .daynote { padding: .4rem 1rem; color: var(--soft); font-size: .9rem; }
 .page > .daynote { min-height: calc(.9rem * 1.45 + .8rem); }
+.page > .daynote:has(+ .myday) { padding-bottom: 0; }
+.myday { flex: none; min-height: 1.95rem; padding: .1rem 1rem .4rem; font-weight: 600; }
 .daynote em { font-style: normal; }
 .tag { font: 600 .8rem/1 var(--condensed); padding: .2rem .4rem; border-radius: 4px; vertical-align: middle; }
 .tag.open { background: var(--open); color: #fff; }
@@ -97,10 +100,10 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .saved .quiet { padding: 0; min-height: 0; }
 .saved.waiting { overflow: hidden; animation: appear .2s 2s both; }
 @keyframes appear { from { max-height: 0; padding-block: 0; opacity: 0; } to { max-height: 4rem; } }
-.timeline { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
+.timeline { --axis: 3.2rem; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 .timeline:focus-visible { outline-offset: -3px; }
 .scale { position: relative; min-width: 100%; min-height: 100%; padding-bottom: .5rem; }
-.axis { position: sticky; top: 0; z-index: 3; height: 3.2rem; background: var(--fog); border-bottom: 1px solid var(--soft); font: 500 .85rem/1 var(--condensed); color: var(--soft); font-variant-numeric: tabular-nums; }
+.axis { position: sticky; top: 0; z-index: 3; height: var(--axis); background: var(--fog); border-bottom: 1px solid var(--soft); font: 500 .85rem/1 var(--condensed); color: var(--soft); font-variant-numeric: tabular-nums; }
 .axis > span { position: absolute; bottom: .35rem; padding-left: .25rem; }
 .axis .full { font-weight: 700; font-size: 1rem; color: var(--ink); }
 /* Day and night: a strip over the hours, a tint behind the night, and another colour and a moon on its boxes. */
@@ -108,18 +111,31 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .shifts b { flex: none; background: var(--run); font-weight: inherit; }
 .shifts .night { flex: 1; background: var(--night); }
 .shifts span { position: sticky; left: 0; padding: 0 .5rem; white-space: nowrap; }
-.dusk { position: absolute; inset-block: 3.2rem 0; right: 0; background: color-mix(in oklab, var(--night) 16%, transparent); border-left: 2px solid var(--night); }
+.dusk { position: absolute; inset-block: var(--axis) 0; right: 0; background: color-mix(in oklab, var(--night) 16%, transparent); border-left: 2px solid var(--night); }
 .moon { display: inline-block; flex: none; width: .7em; height: .7em; border-radius: 50%; box-shadow: inset -.22em -.1em 0 0 currentColor; }
 .shifts .moon { margin-right: .35em; }
 .flag { position: absolute; bottom: 0; translate: -50% 0; background: var(--orange); color: light-dark(#fff, #14100e); font: 700 .95rem/1 var(--condensed); padding: .35rem .45rem; border-radius: 4px 4px 0 0; white-space: nowrap; }
-.tick { position: absolute; inset-block: 3.2rem 0; width: 1px; background: var(--line); opacity: .6; }
+/* The driver's own show-up: "You" with an arrow above the hours, and a line down from it. */
+.personal { --axis: 4.5rem; }
+.showup { position: absolute; top: 1.3rem; translate: -50% 0; color: var(--mine); font: 700 1rem/1 var(--condensed); }
+.showup::before { content: ''; position: absolute; top: 1.35rem; left: 50%; width: 3px; height: 1.9rem; translate: -50% 0; background: var(--mine); }
+.showup::after { content: ''; position: absolute; top: 1rem; left: 50%; translate: -50% 0; border: .4rem solid transparent; border-block: .5rem solid var(--mine); border-bottom: 0; }
+/* Pinned to the edge while the show-up is earlier than the time on the screen. */
+.earlier { position: sticky; left: .4rem; display: none; width: max-content; padding-top: 1.35rem; color: var(--mine); font: 700 1rem/1 var(--condensed); }
+.earlier::before { content: ''; display: inline-block; margin-right: .25rem; border: .35rem solid transparent; border-inline: 0 solid var(--mine); border-right-width: .5rem; }
+.past .earlier { display: block; }
+.past .showup { visibility: hidden; }
+.mine-from { position: absolute; inset-block: var(--axis) 0; width: 3px; margin-left: -1.5px; background: var(--mine); }
+.run.mine { box-shadow: 0 0 0 3px var(--mine); }
+.possible { margin-top: .75rem; padding: .5rem .75rem; border-radius: 6px; background: var(--green); font-weight: 500; }
+.tick { position: absolute; inset-block: var(--axis) 0; width: 1px; background: var(--line); opacity: .6; }
 .tick.full { background: var(--soft); }
-.now { position: absolute; inset-block: 3.2rem 0; width: 2px; margin-left: -1px; background: var(--orange); }
+.now { position: absolute; inset-block: var(--axis) 0; width: 2px; margin-left: -1px; background: var(--orange); }
 .scale ol { position: relative; margin-top: .35rem; }
 .scale li { display: flex; height: 3.1rem; padding-bottom: .2rem; }
 .scale li > i { flex: none; }
 /* A box always stays at its start time. It is blurred while it does not fit in the time on the screen. */
-.run { flex: none; height: 100%; width: max-content; display: flex; flex-direction: column; justify-content: center; padding: 0 .4rem; border-radius: 4px; --box: var(--run); background: var(--box); text-decoration: none; white-space: nowrap; font: 500 .85rem/1.25 var(--condensed); font-variant-numeric: tabular-nums; scroll-margin: 3.6rem 1rem 1rem; }
+.run { flex: none; height: 100%; width: max-content; display: flex; flex-direction: column; justify-content: center; padding: 0 .4rem; border-radius: 4px; --box: var(--run); background: var(--box); text-decoration: none; white-space: nowrap; font: 500 .85rem/1.25 var(--condensed); font-variant-numeric: tabular-nums; scroll-margin: calc(var(--axis) + .4rem) 1rem 1rem; }
 .run.night { --box: var(--night); }
 .run.open { --box: var(--open); color: #fff; }
 .run:hover { filter: brightness(1.06) saturate(1.2); }
@@ -292,6 +308,7 @@ thead th { color: var(--soft); font-size: .85rem; }
   .segments button { flex: 1; padding: .35rem .2rem; min-height: 2.75rem; }
   .chip { padding: .35rem .45rem; min-height: 2.85rem; }
   .find { width: 5.2rem; }
+  .myday { padding: .1rem .6rem .35rem; min-height: 1.8rem; font-size: .95rem; }
   .daynote { padding: .3rem .6rem; font-size: .8rem; line-height: 1.35; }
   .page > .daynote { min-height: calc(2 * .8rem * 1.35 + .6rem); }
   .saved { padding-inline: .6rem; }

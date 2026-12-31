@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Day, Run } from '../../src/api/types.ts';
+import type { Day, Run, ShowUpRow } from '../../src/api/types.ts';
+import { NIGHT, possibleRuns, type Possible } from '../../src/assign.ts';
 import { link } from './app.tsx';
 import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
 import { keepSaved, readSaved } from './offline.ts';
@@ -19,6 +20,10 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
     () => inDivision.filter((r) => (search ? String(r.run).startsWith(search) : only === 'open' ? r.open : true)),
     [inDivision, search, only]);
   const open = inDivision.filter((r) => r.open).length;
+  const possible = useMemo(() => (data ? possibleRuns(data) : []), [data]);
+  const me = session.role === 'driver' ? session.driver.name : null;
+  const myRow = (me !== null && data?.showUps.find((s) => s.name === me)) || null;
+  const myRun = possible.find((p) => p.driver === myRow)?.run ?? null;
 
   useEffect(() => {
     // A mark-up that is newer than the saved schedule: save it again, so that the open runs are there offline too.
@@ -32,6 +37,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
   return (
     <div className="page">
       <DayNote day={data} saved={savedAt !== null} />
+      {me !== null && <MyDay day={data} saved={savedAt !== null} row={myRow} run={myRun} />}
       {savedAt && <SavedNote at={savedAt} error={error} reload={reload} />}
       {error && !savedAt && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
       {!data && !error && <p className="notice">Loading runs…</p>}
@@ -42,7 +48,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
           <button type="button" className="quiet" onClick={() => { setSearch(''); setOnly(null); setDivisions([]); }}>Show all runs</button>
         </p>
       )}
-      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} /> : <div className="fill" />}
+      {data && shown.length > 0 ? <Timeline key={date} all={data.runs} runs={shown} date={date} selected={selected} driver={me !== null} showUp={myRow?.status === 'show_up' ? myRow : null} mine={myRun?.run ?? null} /> : <div className="fill" />}
       <Controls view="runs" date={date}>
         <div className="filters">
           <DivisionPicker chosen={divisions} onChange={setDivisions} label="Divisions where the run starts" />
@@ -50,9 +56,33 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
         </div>
         <input className="find" type="search" inputMode="numeric" placeholder="Run no." aria-label="Find a run by number" value={search} onChange={(e) => setSearch(e.target.value.replace(/\D/g, ''))} />
       </Controls>
-      {selected && <RunSheet session={session} date={date} run={selected} onClose={() => { location.hash = link('runs', date); }} />}
+      {selected && <RunSheet session={session} date={date} run={selected} possible={data?.showUps.length ? driverNote(possible, selected, myRow) : null} onClose={() => { location.hash = link('runs', date); }} />}
     </div>
   );
+}
+
+/** Who may get an open run, for its detail. */
+function driverNote(possible: Possible[], run: number, me: ShowUpRow | null): string {
+  const driver = possible.find((p) => p.run.run === run)?.driver;
+  if (!driver) return 'No driver is left on the lists for this run.';
+  return `${driver === me ? 'You may get this run' : `${driver.name} (D${driver.division}) may get this run`}, by the order of the lists. The dispatcher decides.`;
+}
+
+/** The driver's own show-up and possible run. It is always there, so that the timeline does not move. */
+function MyDay({ day, saved, row, run }: { day: Day | null; saved: boolean; row: ShowUpRow | null; run: Run | null }) {
+  const text = () => {
+    if (!day) return '';
+    if (!day.showUps.length) return saved ? 'Your show-up time needs a connection.' : day.markupConfirmedAt ? 'This mark-up lists no show-ups.' : 'Your show-up time comes with the mark-up.';
+    if (!row) return 'Your name is not on this mark-up.';
+    if (row.status === 'off') return 'You are off.';
+    if (row.status === 'unavailable') return 'You are listed as unavailable.';
+    if (row.status === 'blank') return 'The mark-up lists no show-up for you.';
+    const showUp = `Show up ${shortClock(row.start!)}. `;
+    if (!run) return `${showUp}No open run is left for you.`;
+    const place = run.startDivision === row.division ? '' : ` at D${run.startDivision}`;
+    return <>{showUp}<a href={link('runs', day.date, run.run)}>Possible run {run.run}</a>, {shortClock(run.start)}–{shortClock(run.end)}{place}</>;
+  };
+  return <p className="myday">{text()}</p>;
 }
 
 /** Says that this is the saved copy. While the newest one is on its way, only if that takes long. */
@@ -84,26 +114,39 @@ const MINUTE = 0.25;
 /** Room for a box, in minutes. The text of the longest box is a little narrower. */
 const BOX = 38;
 const TICK = 15;
-/** Runs from 11:00 a.m. on are night runs, for the drivers of the night extra board. */
-const NIGHT = 11 * 60;
+/** Room for the left half of the word above the show-up, in minutes. */
+const YOU = 6;
 const rem = (minutes: number) => `${minutes * MINUTE}rem`;
 
 const Moon = ({ label }: { label?: string }) => <i className="moon" role={label && 'img'} aria-label={label} />;
 
-function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date: string; selected: number | null }) {
+interface TimelineProps {
+  all: Run[];
+  runs: Run[];
+  date: string;
+  selected: number | null;
+  /** Whether a driver is logged in. Then the hours have a line for the show-up, also on days without one. */
+  driver: boolean;
+  showUp: ShowUpRow | null;
+  /** The run this driver may get. */
+  mine: number | null;
+}
+
+function Timeline({ all, runs, date, selected, driver, showUp, mine }: TimelineProps) {
   const now = useNow();
   // A run stays on the day it started, so just after midnight yesterday's late runs still have the line.
   const minute = daysBetween(date, now.date) * 1440 + now.seconds / 60;
   // The scale covers every start of the day, so that it does not jump when the filter changes.
-  const from = Math.floor(Math.min(...all.map((r) => r.start)) / 60) * 60;
+  const starts = [...all.map((r) => r.start), ...(showUp ? [showUp.start! - YOU] : [])];
+  const from = Math.floor(Math.min(...starts) / 60) * 60;
   const live = minute >= from && minute <= Math.max(...all.map((r) => r.end));
-  const to = Math.ceil((Math.max(...all.map((r) => r.start), live ? minute : 0) + BOX) / TICK) * TICK;
+  const to = Math.ceil((Math.max(...starts, live ? minute : 0) + BOX) / TICK) * TICK;
   const ticks = Array.from({ length: (to - from) / TICK }, (_, i) => from + i * TICK);
 
   const scroller = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
   /** Where the last scrolling ended, and whether the page itself is scrolling now. */
-  const rest = useRef({ timer: 0, top: 0, left: 0, own: false, touched: false });
+  const rest = useRef({ timer: 0, top: 0, left: 0, own: false, touched: false, moved: false, from });
 
   /** What is on the screen: the first and last minute, and the first row that shows fully. */
   const view = () => {
@@ -117,6 +160,7 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
     const { left, right, pixels } = view();
     const rows = [...list.current!.children] as HTMLElement[];
     const widths = rows.map((row) => (row.lastElementChild as HTMLElement).offsetWidth / pixels);
+    scroller.current!.classList.toggle('past', showUp !== null && showUp.start! < left);
     runs.forEach((r, i) => rows[i]!.classList.toggle('out', r.start < left || r.start + widths[i]! > right));
   };
   const scrollTo = (to: { left?: number; top?: number }, behavior: ScrollBehavior) => {
@@ -156,16 +200,21 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
   };
   const onScroll = () => { mark(); wait(); };
   // Never move the page under a finger, and let the person interrupt a movement.
-  const onTouchStart = () => Object.assign(rest.current, { touched: true, own: false });
+  const onTouchStart = () => Object.assign(rest.current, { touched: true, own: false, moved: true });
   const onTouchEnd = () => { rest.current.touched = false; wait(); };
 
   useLayoutEffect(() => {
+    // A show-up before the first run makes the scale begin earlier. Keep the same time on the screen.
+    scroller.current!.scrollLeft += (rest.current.from - from) * view().pixels;
+    rest.current.from = from;
     showTime('instant');
     Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft, own: false });
     mark();
     addEventListener('resize', mark);
+    // The boxes get their real width only with the site's own font.
+    void document.fonts.ready.then(() => scroller.current && mark());
     return () => removeEventListener('resize', mark);
-  }, [runs]);
+  }, [runs, from]);
   useLayoutEffect(() => {
     // Once, on opening the day: go to the run asked for, or to the present time and the runs that start next.
     const asked = runs.find((r) => r.run === selected);
@@ -178,27 +227,43 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
     }
     return () => clearTimeout(rest.current.timer);
   }, []);
+  useLayoutEffect(() => {
+    mark();
+    // Another day than today opens at the driver's show-up and possible run, unless the person has already moved the page.
+    if (!showUp || live || selected || rest.current.moved) return;
+    const { pixels, rowHeight, left, right } = view();
+    const own = runs.findIndex((r) => r.run === mine);
+    // The possible run comes first when both do not fit on the screen.
+    const time = Math.max(showUp.start! - TICK, own < 0 ? 0 : runs[own]!.start + BOX + 2 - (right - left));
+    const row = own < 0 ? runs.findIndex((r) => r.start >= showUp.start!) : own - 1;
+    scrollTo({ left: (time - from) * pixels, top: (row < 0 ? runs.length : row) * rowHeight }, 'instant');
+    Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft });
+    mark();
+  }, [showUp?.start, mine]);
 
   return (
-    <section ref={scroller} className="timeline" tabIndex={0} onScroll={onScroll} onWheel={() => { rest.current.own = false; }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} aria-label={`Runs on ${longDate(date)} by start time`}>
+    <section ref={scroller} className={`timeline${driver ? ' personal' : ''}`} tabIndex={0} onScroll={onScroll} onKeyDown={() => { rest.current.moved = true; }} onWheel={() => Object.assign(rest.current, { own: false, moved: true })} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} aria-label={`Runs on ${longDate(date)} by start time`}>
       <div className="scale" style={{ width: rem(to - from) }}>
         <div className="axis" aria-hidden="true">
           <div className="shifts">
             {from < NIGHT && <b style={{ width: rem(Math.min(to, NIGHT) - from) }}><span>Day runs</span></b>}
             {to > NIGHT && <b className="night"><span><Moon />Night runs, from 11:00a</span></b>}
           </div>
+          {showUp && <b className="showup" style={{ left: rem(showUp.start! - from) }}>You</b>}
+          {showUp && <b className="earlier">You</b>}
           {ticks.map((t) => <span key={t} className={t % 60 ? '' : 'full'} style={{ left: rem(t - from) }}>{t % 60 ? shortClock(t).slice(0, -1) : shortClock(t).replace(':00', '')}</span>)}
           {live && <time className="flag" style={{ left: `max(2.9rem, ${rem(minute - from)})` }}>{clock(Math.floor(minute)).replace(' ', `:${String(now.seconds % 60).padStart(2, '0')} `)}</time>}
         </div>
         {to > NIGHT && <div className="dusk" style={{ left: rem(Math.max(0, NIGHT - from)) }} aria-hidden="true" />}
         {ticks.slice(1).map((t) => <i key={t} className={t % 60 ? 'tick' : 'tick full'} style={{ left: rem(t - from) }} />)}
+        {showUp && <div className="mine-from" style={{ left: rem(showUp.start! - from) }} aria-hidden="true" />}
         {live && <div className="now" style={{ left: rem(minute - from) }} aria-hidden="true" />}
         <ol ref={list}>
           {runs.map((r) => (
             <li key={r.run}>
               <i style={{ width: rem(r.start - from) }} />
-              <a className={`run${r.start >= NIGHT ? ' night' : ''}${r.open ? ' open' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
-                <span className="line"><b>{r.run}</b>{r.start >= NIGHT && <Moon label="Night run" />}{r.open && <em>Open</em>}<span>{cost(r.cost)}</span></span>
+              <a className={`run${r.start >= NIGHT ? ' night' : ''}${r.open ? ' open' : ''}${r.run === mine ? ' mine' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
+                <span className="line"><b>{r.run}</b>{r.start >= NIGHT && <Moon label="Night run" />}{r.open && <em>{r.run === mine ? 'You?' : 'Open'}</em>}<span>{cost(r.cost)}</span></span>
                 <span className="line"><span><strong>{shortClock(r.start)}</strong>–{shortClock(r.end)}</span><span>{r.onDuty === null ? 'hours N/A' : duration(r.onDuty)}</span></span>
               </a>
             </li>
