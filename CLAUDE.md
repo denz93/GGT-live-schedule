@@ -123,6 +123,7 @@ Proposed:
 - Cost is the highest of the runbook's four pay rates for that run and day type (the "4th" column), from the runbook in effect that day.
 - The run box shows the cost in whole dollars. The run detail keeps the cents.
 - Below the text, a bar of five parts fills up with the cost, like a battery. The five steps are equal, between the lowest and the highest run cost of the shake-up on the screen.
+- A small arrow before the cost means that the run pays more than the average of its shake-up, the average of a normal week as in the analysis. The bar alone does not show that: the average is in the second of the five steps, because a few runs cost much more than the others. Runs of all day types count together.
 - A run with no pay in the runbook shows no cost and no bar in its box, and "N/A" in the run detail. This covers the 11 extra board runs and runs that are only on the mark-up.
 - Only the start time has a place on the timeline. A box begins there and is just wide enough for its text; its width says nothing about the end.
 - Each run has its own row, sorted by start time.
@@ -143,7 +144,6 @@ Proposed:
 Proposed:
 - Make open runs stand out, with an "open only" filter.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
-- A small arrow before the cost means that the run pays more than the average of its shake-up, the average of a normal week as in the analysis. The bar alone does not show that: the average is in the second of the five steps, because a few runs cost much more than the others. Runs of all day types count together.
 - The lowest, highest and average cost come from `GET /api/analysis`, are read at most once a day and are kept on the device until logout.
 - Night runs have a violet box with a small moon, on a tinted part of the timeline that begins at 11:00 a.m. A strip above the hours says "Day runs" or "Night runs". An open night run stays orange, with the moon.
 - A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. The rows follow once the sideways scrolling stops, also when the movement was slanted. Scrolling down the rows leaves the timeline where it is, unless that leaves no clear run on the screen: then it moves to the start of the first row.
