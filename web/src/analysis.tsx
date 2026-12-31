@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { Analysis as Answer, AnalysisSignup } from '../../src/api/types.ts';
 import { analyse, costRanges, trend, type CostRange, type Figures, type Period } from './analysis-data.ts';
+import { Checked } from './controls.tsx';
+import { SavedNote } from './runs.tsx';
 import { useData, usePreference, type Session } from './session.ts';
 import { duration, formatDate, pacificNow, shortDate } from './time.ts';
 
@@ -23,10 +25,14 @@ const fullDate = (date: string) => formatDate(date, { month: 'short', day: 'nume
 const rangeText = (r: CostRange) => `${dollars(r.from)} – ${dollars(r.to)}`;
 
 type Shakeup = AnalysisSignup & { figures: Figures };
+/** The starts of the two shake-ups to compare. Null follows the newest ones. */
+type Pair = [string | null, string | null];
 
 export function Analysis({ session }: { session: Session }) {
-  const { data, error, reload } = useData<Answer>('analysis', session.token);
+  const { data, error, at, savedAt, loading, reload } = useData<Answer>('analysis', session.token);
   const [period, setPeriod] = usePreference<Period>(session, 'analysis-period', 'week');
+  const [chosen, setChosen] = usePreference<Pair>(session, 'analysis-pair', [null, null]);
+  const [table, setTable] = usePreference(session, 'analysis-table', false);
   if (!data) return error ? <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p> : <p className="notice">Loading the analysis…</p>;
   if (!data.signups.length) return <p className="notice">No runbook has been loaded yet. The analysis appears here with the first one.</p>;
 
@@ -44,12 +50,13 @@ export function Analysis({ session }: { session: Session }) {
               note={`All runs together, at the highest pay rate.${without ? ` Leaves out ${without} without a cost in the newest runbook.` : ''}`} />
             <History title="Average cost per run" shakeups={shakeups} value={(f) => f.average} format={dollars} step={1} note="Only runs with a cost in the runbook." />
           </div>
-          {ranges.length > 0 && <Ranges shakeups={shakeups} ranges={ranges} />}
+          {ranges.length > 0 && <Ranges shakeups={shakeups} ranges={ranges} chosen={chosen} onChoose={setChosen} />}
           <div className="charts">
             <History title="Average break per run" shakeups={shakeups} value={(f) => f.breakMin} format={minutes} step={MINUTES_STEP} note="30 minutes or more between two buses. A run without a break counts as 0." />
             <History title="Average drive time per run" shakeups={shakeups} value={(f) => f.driveMin} format={minutes} step={MINUTES_STEP} note="Routes and deadheads by bus. Leaves out deadheads by car and riding along." />
           </div>
-          <Table shakeups={shakeups} ranges={ranges} />
+          <Table shakeups={shakeups} ranges={ranges} open={table} onToggle={setTable} />
+          {savedAt ? <SavedNote at={savedAt} error={error} reload={reload} /> : <Checked at={at!} loading={loading} error={error} reload={reload} />}
         </div>
       </div>
       <section className="controls" aria-label="Days to count">
@@ -129,13 +136,12 @@ function change(now: number, before: number, format: (v: number) => string, step
 }
 
 /** Two shake-ups side by side. The newest and the one before it, until somebody chooses others. */
-function Ranges({ shakeups, ranges }: { shakeups: Shakeup[]; ranges: CostRange[] }) {
-  const [chosen, setChosen] = useState<[string?, string?]>([]);
-  const find = (start: string | undefined, fallback: number) => shakeups.find((s) => s.start === start) ?? shakeups.at(fallback);
+function Ranges({ shakeups, ranges, chosen, onChoose }: { shakeups: Shakeup[]; ranges: CostRange[]; chosen: Pair; onChoose: (pair: Pair) => void }) {
+  const find = (start: string | null, fallback: number) => shakeups.find((s) => s.start === start) ?? shakeups.at(fallback);
   const pair = [find(chosen[0], -2), find(chosen[1], -1)].filter((s) => s !== undefined);
   const shown = shakeups.length > 1 ? pair : pair.slice(-1);
   const top = Math.max(...shown.flatMap((s) => s.figures.counts)) || 1;
-  const pick = (i: number, start: string) => setChosen(i ? [pair[0]!.start, start] : [start, pair[1]!.start]);
+  const pick = (i: number, start: string) => onChoose(i ? [chosen[0], start] : [start, chosen[1]]);
   return (
     <figure className="chart ranges">
       <figcaption>
@@ -171,10 +177,10 @@ function Ranges({ shakeups, ranges }: { shakeups: Shakeup[]; ranges: CostRange[]
   );
 }
 
-function Table({ shakeups, ranges }: { shakeups: Shakeup[]; ranges: CostRange[] }) {
+function Table({ shakeups, ranges, open, onToggle }: { shakeups: Shakeup[]; ranges: CostRange[]; open: boolean; onToggle: (open: boolean) => void }) {
   const show = (v: number | null, format: (v: number) => string) => (v === null ? 'N/A' : format(v));
   return (
-    <details className="chart">
+    <details className="chart" open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onToggle(e.currentTarget.open); }}>
       <summary>All numbers in a table</summary>
       <div className="wide-table">
         <table>

@@ -1,13 +1,14 @@
 import type { Day, Run, ShowUpRow } from '../../src/api/types.ts';
 import { possibleRuns } from '../../src/assign.ts';
 import { link } from './app.tsx';
-import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
+import { Checked, Controls, DivisionPicker, useDivisions } from './controls.tsx';
 import { driverNote, RunSheet } from './run-sheet.tsx';
+import { SavedNote } from './runs.tsx';
 import { useData, type Session } from './session.ts';
 import { clock, DIVISIONS, longDate, moment } from './time.ts';
 
 export function ShowUps({ session, date, selected }: { session: Session; date: string; selected: number | null }) {
-  const { data, error, reload } = useData<Day>(`day?date=${date}`, session.token);
+  const { data, error, at, savedAt, loading, reload } = useData<Day>(`day?date=${date}`, session.token);
   const [divisions, setDivisions] = useDivisions(session);
   const me = session.role === 'driver' ? session.driver.name : null;
   return (
@@ -15,12 +16,14 @@ export function ShowUps({ session, date, selected }: { session: Session; date: s
       <div className="fill">
         {error && !data && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
         {!data && !error && <p className="notice">Loading show-ups…</p>}
+        {data && savedAt && <SavedNote at={savedAt} error={error} reload={reload} />}
         {data && <Boards day={data} chosen={divisions} me={me} />}
+        {data && !savedAt && <Checked at={at!} loading={loading} error={error} reload={reload} />}
       </div>
       <Controls view="show-ups" date={date}>
         <div className="filters"><DivisionPicker chosen={divisions} onChange={setDivisions} label="Divisions" /></div>
       </Controls>
-      {selected && <RunSheet session={session} date={date} run={selected} possible={driverNote(data, data ? possibleRuns(data) : [], selected, data?.showUps.find((s) => s.name === me) ?? null)} onClose={() => { location.hash = link('show-ups', date); }} />}
+      {selected && <RunSheet session={session} date={date} run={selected} day={data} possible={driverNote(data, data ? possibleRuns(data) : [], selected, data?.showUps.find((s) => s.name === me) ?? null)} onClose={() => { location.hash = link('show-ups', date); }} />}
     </div>
   );
 }

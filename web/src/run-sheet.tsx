@@ -6,8 +6,11 @@ import { savedRun } from './schedule.ts';
 import { useData, type Session } from './session.ts';
 import { clock, cost, divisionName, duration, longDate } from './time.ts';
 
-export function RunSheet({ session, date, run, possible, onClose }: { session: Session; date: string; run: number; /** Who may get it, if it is open. */ possible: string | null; onClose: () => void }) {
-  const { data, error } = useData<RunDetail>(`run?date=${date}&run=${run}`, session.token, (s) => savedRun(s, date, run));
+export function RunSheet({ session, date, run, day, possible, onClose }: { session: Session; date: string; run: number; day: Day | null; /** Who may get it, if it is open. */ possible: string | null; onClose: () => void }) {
+  const detail = useData<RunDetail>(`run?date=${date}&run=${run}`, session.token, { read: (s) => savedRun(s, date, run), enough: true });
+  const { error } = detail;
+  // The day is read more often than the detail, so it knows better whether the run is open and at which times.
+  const data = detail.data && { ...detail.data, ...day?.runs.find((r) => r.run === run) };
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();

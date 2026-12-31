@@ -1,11 +1,16 @@
 import type { Schedule } from '../../src/api/types.ts';
+import type { Answer } from './answers.ts';
 import { loadSession, request } from './session.ts';
 
 export interface Saved extends Schedule { savedAt: string }
 
 const CACHE = 'xb-data';
 const KEY = 'schedule';
-const FRESH_MS = 60 * 60_000;
+const FRESH_MS = 6 * 60 * 60_000;
+/** Answers of the API. The number is their format: raise it when a page needs something that older answers do not have. */
+const ANSWERS = 'xb-answers';
+const FORMAT = 1;
+const answerKey = (path: string) => `answers/${FORMAT}/${path}`;
 
 let memory: Saved | null = null;
 let saving: Promise<void> | null = null;
@@ -35,12 +40,37 @@ export function keepSaved(token: string, { force = false } = {}): Promise<void> 
   return saving;
 }
 
-/** The schedule is for drivers only, so it leaves the device with the login. */
-export async function clearSaved(): Promise<void> {
-  memory = null;
+/** An answer kept on this device, or null. */
+export async function readAnswer<T>(path: string): Promise<Answer<T> | null> {
   try {
-    await caches.delete(CACHE);
+    return ((await (await (await caches.open(ANSWERS)).match(answerKey(path)))?.json()) as Answer<T> | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps an answer for the driver who asked for it, unless that driver has logged out since. */
+export async function keepAnswer(path: string, answer: Answer, token: string): Promise<void> {
+  if (loadSession()?.token !== token) return;
+  try {
+    await (await caches.open(ANSWERS)).put(answerKey(path), Response.json(answer));
+    if (loadSession()?.token !== token) await clearAnswers();
+  } catch {
+    // The browser refuses storage. The site asks the server each time.
+  }
+}
+
+async function drop(cache: string): Promise<void> {
+  try {
+    await caches.delete(cache);
   } catch {
     // Nothing was stored.
   }
+}
+export const clearAnswers = () => drop(ANSWERS);
+
+/** The schedule and the answers are for drivers only, so they leave the device with the login. */
+export async function clearSaved(): Promise<void> {
+  memory = null;
+  await Promise.all([drop(CACHE), clearAnswers()]);
 }
