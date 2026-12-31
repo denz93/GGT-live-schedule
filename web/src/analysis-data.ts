@@ -52,3 +52,29 @@ export function analyse(book: AnalysisRun[], period: Period, ranges: CostRange[]
   const per = (sum: number, n: number) => (n ? sum / n : null);
   return { runs, paidRuns, total: total / 100, average: per(total / 100, paidRuns), breakMin: per(breaks, runs), driveMin: per(driving, runs), counts };
 }
+
+/** A change below this part of the average is too small to be called a trend. */
+const FLAT_PERCENT = 0.5;
+
+export interface Trend {
+  /** Position of the first and last known value, and the height of the straight line there. */
+  first: number; last: number; from: number; to: number;
+  /** Change along the line, compared with its start. */
+  percent: number;
+  direction: 'up' | 'down' | 'flat';
+}
+
+/** The straight line closest to all values (least squares), one step per shake-up. Null with fewer than two values. */
+export function trend(values: (number | null)[]): Trend | null {
+  const points = values.flatMap((v, i) => (v === null ? [] : [{ i, v }]));
+  if (points.length < 2) return null;
+  const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
+  const mi = mean(points.map((p) => p.i));
+  const mv = mean(points.map((p) => p.v));
+  const slope = points.reduce((sum, p) => sum + (p.i - mi) * (p.v - mv), 0) / points.reduce((sum, p) => sum + (p.i - mi) ** 2, 0);
+  const at = (i: number) => mv + slope * (i - mi);
+  const first = points[0]!.i;
+  const last = points.at(-1)!.i;
+  const percent = at(first) ? ((at(last) - at(first)) / at(first)) * 100 : 0;
+  return { first, last, from: at(first), to: at(last), percent, direction: Math.abs(percent) < FLAT_PERCENT ? 'flat' : percent > 0 ? 'up' : 'down' };
+}

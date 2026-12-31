@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Analysis as Answer, AnalysisSignup } from '../../src/api/types.ts';
-import { analyse, costRanges, type CostRange, type Figures, type Period } from './analysis-data.ts';
+import { analyse, costRanges, trend, type CostRange, type Figures, type Period } from './analysis-data.ts';
 import { useData, usePreference, type Session } from './session.ts';
 import { duration, formatDate, pacificNow, shortDate } from './time.ts';
 
@@ -60,34 +60,60 @@ export function Analysis({ session }: { session: Session }) {
   );
 }
 
-/** One column for each shake-up, all from zero, with its value on top. It scrolls sideways when there are many. */
+/** The line is drawn over at least this part of the highest value, so that tiny changes look tiny. */
+const LINE_SPAN = 0.03;
+
+/**
+ * One column for each shake-up, all from zero, and above them the same values as a line over a narrow scale, because the
+ * columns hardly differ in height. All shake-ups fit side by side. If that leaves no room for every value, the chosen
+ * column shows its own.
+ */
 function History({ title, note, shakeups, value, format, step = 1 }: { title: string; note: string; shakeups: Shakeup[]; value: (f: Figures) => number | null; format: (v: number) => string; /** What the shown values are rounded to. */ step?: number }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => { scroller.current!.scrollLeft = scroller.current!.scrollWidth; }, [shakeups.length]);
+  const [chosen, setChosen] = useState<string | null>(null);
   const today = pacificNow().date;
   const values = shakeups.map((s) => value(s.figures));
-  const top = Math.max(...values.map((v) => v ?? 0)) || 1;
+  const known = values.filter((v) => v !== null);
+  const top = Math.max(...known, 0) || 1;
   const last = values.at(-1) ?? null;
   const before = values.at(-2) ?? null;
+  const picked = shakeups.some((s) => s.start === chosen) ? chosen : shakeups.at(-1)!.start;
+
+  const fit = trend(values);
+  const middle = (Math.max(...known) + Math.min(...known)) / 2;
+  const span = Math.max(Math.max(...known) - Math.min(...known), top * LINE_SPAN);
+  const x = (i: number) => ((i + 0.5) / shakeups.length) * 100;
+  const y = (v: number) => 50 - ((v - middle) / span) * 76;
   return (
     <figure className="chart">
       <figcaption>
         <h2>{title}</h2>
+        {fit && <p className="direction"><span aria-hidden="true">{fit.direction === 'up' ? '↗' : fit.direction === 'down' ? '↘' : '→'}</span> {fit.direction === 'flat' ? 'No clear trend' : `Trending ${fit.direction}, ${Math.abs(fit.percent).toFixed(1)}%`} since {fullDate(shakeups[fit.first]!.start)}</p>}
         {last !== null && before !== null && <p>{change(last, before, format, step)} since {fullDate(shakeups.at(-2)!.start)}</p>}
       </figcaption>
-      <div className="columns" ref={scroller} tabIndex={0} role="group" aria-label={`${title} by shake-up`}>
-        <ol>
-          {shakeups.map((s, i) => (
+      <ol className="columns" aria-label={`${title} by shake-up`}>
+        {fit && (
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <polyline points={values.flatMap((v, i) => (v === null ? [] : `${x(i)},${y(v)}`)).join(' ')} />
+            <line className="fit" x1={x(fit.first)} y1={y(fit.from)} x2={x(fit.last)} y2={y(fit.to)} />
+          </svg>
+        )}
+        {shakeups.map((s, i) => {
+          const v = values[i]!;
+          return (
             <li key={s.start}>
-              <div className="plot">
-                <b>{values[i] === null ? 'N/A' : format(values[i]!)}</b>
-                <i style={{ height: `${((values[i] ?? 0) / top) * 100}%` }} />
-              </div>
-              <span>{shortDate(s.start)}<small>{s.start.slice(0, 4)}{s.start > today ? ', next' : !s.end || s.end >= today ? ', now' : ''}</small></span>
+              <button type="button" aria-pressed={s.start === picked} onClick={() => setChosen(s.start)}>
+                {fit && <span className="point">{v !== null && <i style={{ top: `${y(v)}%` }} />}</span>}
+                <span className="plot">
+                  <b>{v === null ? 'N/A' : format(v)}</b>
+                  <i style={{ height: `${((v ?? 0) / top) * 100}%` }} />
+                </span>
+                <span className="when">{shortDate(s.start)}<small>{s.start.slice(0, 4)}<em>{s.start > today ? 'next' : !s.end || s.end >= today ? 'now' : ''}</em></small></span>
+              </button>
             </li>
-          ))}
-        </ol>
-      </div>
+          );
+        })}
+      </ol>
+      {fit && <p className="keys"><span><i /> Each shake-up, zoomed in</span><span><i className="fit" /> Trend</span></p>}
       <p className="note">{note}</p>
     </figure>
   );
