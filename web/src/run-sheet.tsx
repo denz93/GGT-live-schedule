@@ -5,7 +5,7 @@ import { savedRun } from './schedule.ts';
 import { useData, type Session } from './session.ts';
 import { clock, cost, divisionName, duration, longDate } from './time.ts';
 
-export function RunSheet({ session, date, run, onClose }: { session: Session; date: string; run: number; onClose: () => void }) {
+export function RunSheet({ session, date, run, possible, onClose }: { session: Session; date: string; run: number; /** Who may get it, if it is open. */ possible: string | null; onClose: () => void }) {
   const { data, error } = useData<RunDetail>(`run?date=${date}&run=${run}`, session.token, (s) => savedRun(s, date, run));
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -22,6 +22,7 @@ export function RunSheet({ session, date, run, onClose }: { session: Session; da
         <p className="sub">{longDate(date)}</p>
         {error && !data && <p className="error" role="alert">{error}</p>}
         {!data && !error && <p>Loading…</p>}
+        {data?.open && possible && <p className="possible">{possible}</p>}
         {data && <Facts run={data} />}
         {data && !data.book && <p className="notice">This run is on the mark-up but not in the runbook, so no detail is available.</p>}
         {data?.book && <Steps segments={data.book.segments} />}

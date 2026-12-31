@@ -76,7 +76,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - "Workdays to Cover": the open runs, with start and end.
 - An open run may be missing from the runbook (9881 in the Sunday sample, 9701 to 9704 in the Wednesday one). Show it with the mark-up's times and "no detail available".
 - Checked: the sample's run numbers, start times and end times for all six other open runs match the December runbook.
-- Likely, not confirmed: the show-up order is alphabetical with a rotating starting point, not seniority order.
+- The order of the list is the order in which open runs are assigned (Decided). It looks alphabetical with a rotating starting point.
 
 ### Extra board (hold-down) seniority: dated, seems weekly
 - Known sample: 2026-12-27. Scanned image, needs OCR and a check by a person.
@@ -146,6 +146,23 @@ Proposed:
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
 - Design for phones first.
+
+### 2b. Possible assignments (Decided)
+- The site shows XB drivers which open run they could get. This replaces the earlier assumption that it makes no estimate.
+- Open runs go to the drivers in the order of the mark-up's list, top to bottom.
+- A run that starts before a driver's show-up goes to the next driver on the list. The driver who was passed over is first in line for the next run.
+- Each division's open runs go to its own drivers first. When a division has no driver left for a run, a driver of another division can be relocated there.
+- The timeline marks the show-up time of the driver who is logged in, once the day's mark-up is in.
+
+Proposed (`src/assign.ts`):
+- The runs of a division are handed out by start time, which is also their order on both sample mark-ups. A start equal to the show-up counts as in time.
+- Night runs go only to drivers who show up from 11:00 a.m. on, and day runs only to the others, also when drivers are relocated.
+- Relocation comes after every division has covered its own runs. Drivers come from the nearest division first, in list order. Travel time is not counted.
+- Every driver gets at most one run. The runs x51 to x55 to and from San Francisco count as separate runs.
+- When no driver is left for a run, the site says so. It never shows an estimate as certain: the words are "possible run", and the page says that the dispatcher decides.
+- The driver's own line above the timeline gives the show-up and the possible run. The run's box has a green frame, and the show-up is a green bar under the hours with a line down the rows. A day other than today opens there.
+- The Show-ups page lists every driver's possible run, and the detail of an open run says who may get it.
+- The saved copy names no drivers, so all of this needs a connection.
 
 ### 3. Login (Decided)
 - The whole site is for drivers only. A driver logs in with their name and seniority number. No email, no password.
@@ -235,10 +252,6 @@ Sources: [function configuration](https://docs.netlify.com/build/functions/confi
 - Allow only the site's own origin, `https://denz93.github.io`, never `*`.
 - Send the login token in the `Authorization` header, not a cookie, because browsers often block cookies between domains.
 - Limit login attempts with the function's `rateLimit` setting, which counts per visitor address over at most 180 seconds. The Free plan allows [two such rules per project](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/): use them for driver login and coordinator login.
-
-## Assumption to confirm
-
-The site shows all runs, open runs and show-up times, and does not estimate which run a driver will get.
 
 ## Order of work (Proposed)
 

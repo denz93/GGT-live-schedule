@@ -1,4 +1,6 @@
-import type { Day, ShowUpRow } from '../../src/api/types.ts';
+import type { Day, Run, ShowUpRow } from '../../src/api/types.ts';
+import { possibleRuns } from '../../src/assign.ts';
+import { link } from './app.tsx';
 import { Controls, DivisionPicker, useDivisions } from './controls.tsx';
 import { useData, type Session } from './session.ts';
 import { clock, DIVISIONS, longDate, moment } from './time.ts';
@@ -24,18 +26,22 @@ function Boards({ day, chosen, me }: { day: Day; chosen: number[]; me: string | 
   const shown = [...new Set(day.showUps.map((s) => s.division))].filter((d) => !chosen.length || chosen.includes(d));
   if (!day.markupConfirmedAt) return <p className="notice">No mark-up for {longDate(day.date)} yet. Show-up times appear here once the coordinator has uploaded it.</p>;
   if (!day.showUps.length) return <p className="notice">This mark-up lists open runs only, no show-ups.</p>;
+  const possible = possibleRuns(day);
+  const runOf = new Map(possible.map((p) => [p.driver, p.run]));
+  const left = day.runs.filter((r) => r.open && !possible.some((p) => p.run === r));
   return (
     <>
-      <p className="daynote">Mark-up confirmed {moment(day.markupConfirmedAt)}. Drivers are in the order of the paper.</p>
+      <p className="daynote">Mark-up confirmed {moment(day.markupConfirmedAt)}. Drivers are in the order of the paper. A possible run follows from that order and the show-up time. The dispatcher decides.</p>
+      {left.length > 0 && <p className="daynote">No driver left for {left.map((r) => `${r.run} (D${r.startDivision})`).join(', ')}.</p>}
       {!shown.length && <p className="notice">The mark-up has no show-ups for {chosen.toSorted().map((d) => `D${d}`).join(' or ')}.</p>}
       <div className="boards">
         {shown.map((d) => (
           <section key={d}>
             <h2>{DIVISIONS[d]} <small>D{d}</small></h2>
             <table>
-              <thead><tr><th>Driver</th><th>Show up</th><th>Until</th></tr></thead>
+              <thead><tr><th>Driver</th><th>Show up</th><th>Until</th><th>Possible run</th></tr></thead>
               {[...Map.groupBy(day.showUps.filter((s) => s.division === d), (s) => s.section)].map(([section, rows]) => (
-                <tbody key={section}>{rows.map((s, i) => <Row key={i} row={s} mine={s.name === me} />)}</tbody>
+                <tbody key={section}>{rows.map((s, i) => <Row key={i} row={s} mine={s.name === me} run={runOf.get(s)} date={day.date} />)}</tbody>
               ))}
             </table>
           </section>
@@ -47,11 +53,11 @@ function Boards({ day, chosen, me }: { day: Day; chosen: number[]; me: string | 
 
 const STATUS = { off: 'Off', unavailable: 'Unavailable', blank: 'Nothing listed', show_up: '' };
 
-function Row({ row, mine }: { row: ShowUpRow; mine: boolean }) {
+function Row({ row, mine, run, date }: { row: ShowUpRow; mine: boolean; run: Run | undefined; date: string }) {
   return (
     <tr className={`${row.status}${mine ? ' mine' : ''}`}>
       <th scope="row">{row.name}{mine && <em className="tag you">You</em>}</th>
-      {row.start !== null && row.end !== null ? <><td>{clock(row.start)}</td><td>{clock(row.end)}</td></> : <td colSpan={2}>{STATUS[row.status]}</td>}
+      {row.start !== null && row.end !== null ? <><td>{clock(row.start)}</td><td>{clock(row.end)}</td><td>{run && <><a href={link('runs', date, run.run)}>{run.run}</a>{run.startDivision !== row.division && ` D${run.startDivision}`}</>}</td></> : <td colSpan={3}>{STATUS[row.status]}</td>}
     </tr>
   );
 }
