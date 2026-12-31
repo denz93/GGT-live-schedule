@@ -201,6 +201,19 @@ Proposed:
 - Treat everything behind this login as visible to every driver.
 - The coordinator uses a separate, strong credential. A driver login can upload, but never correct, approve or remove.
 
+### 3b. Agreement (Decided)
+- Before using the site, a driver goes through every point of an agreement, one at a time, and agrees to each.
+- The points: the site uses the District's information and only shows it in another way, without altering it; and reading PDF files can lead to errors, so drivers use the site at their own risk; and the site is only for Golden Gate Transit drivers in the Bus Division and must not be shared with outsiders; and possible runs are the site's own estimate, while the dispatcher decides. The wording is formal.
+- A driver who does not agree sees a screen that says they cannot use the site, with a button to open the agreement again.
+- The text appears letter by letter, so that drivers read it.
+- A progress bar, not text, shows which point the driver is at. It has one part for each point.
+
+Proposed (`web/src/agreement.tsx`):
+- It comes after the login, once for each driver on each device. The answer stays in the browser, also after logout, and is not sent to the server. The coordinator is not asked.
+- "I agree" works only when the whole point is on the screen. A device set to reduce motion shows the text at once.
+- Until the driver has agreed, the site asks the server for nothing and saves no schedule.
+- When the meaning of a point changes, raise `VERSION` there, and every driver is asked again.
+
 ### 4. Personal view (Decided)
 - Preferences stay in the browser's local storage, the filters included, tied to the driver who is logged in.
 - The driver sees a personal calendar: days off, hold-down, show-up times.
@@ -296,3 +309,5 @@ Steps 1 to 6 are built. Step 7 needs the owner's Netlify and GitHub settings; th
 - `src/import/` reads the files and loads them, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site. `web/sw.js` is the service worker that keeps the site's own files for use offline; `web/src/offline.ts` keeps the schedule and the answers of the API. When a page needs a field that older answers do not have, raise `FORMAT` there.
 - Change tables with a new file in `db/migrations/`, never by editing one that was applied.
 - The PDF and text readers run in the browser (`web/src/read-file.ts`, loaded only for an upload) and in `src/import/cli.ts`. The API must not import them. After changing `pdfjs-dist` or `tesseract.js`, build the site and read a scan in a real browser, because the ordinary tests do not do that.
+- All pages share one stylesheet, `web/src/styles.css`, so a class name counts everywhere. Before adding a class, search `web/src` for that name. If it exists, choose another one that begins with the part it belongs to, such as `agreement-progress`. (On 2026-12-31 the agreement reused `steps`, and the rows of the run detail ended up side by side.)
+- After any change to that stylesheet, look at every screen at phone size before merging, not only the one that was changed: agreement, runs, run detail, show-ups, analysis, login and upload. The ordinary tests do not see the layout.

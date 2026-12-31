@@ -76,9 +76,15 @@ span.blink { display: inline-block; }
 
 /* Login */
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; background: linear-gradient(var(--fog) 62%, var(--water) 62%); }
-.login form { width: min(23rem, 100%); display: grid; gap: 1rem; background: var(--paper); padding: 1.75rem 1.5rem 1.25rem; border-radius: 10px; border-top: 5px solid var(--orange); }
+.login form, .login section { width: min(23rem, 100%); display: grid; gap: 1rem; background: var(--paper); padding: 1.75rem 1.5rem 1.25rem; border-radius: 10px; border-top: 5px solid var(--orange); }
 .login h1 { font-size: 2.1rem; }
 .login label { display: grid; gap: .3rem; font-weight: 500; }
+.login h1:focus { outline: none; }
+.agreement-progress { display: flex; gap: 4px; }
+.agreement-progress i { flex: 1; height: .6rem; border-radius: 99px; background: var(--line); }
+.agreement-progress .full { background: var(--mine); }
+.agreement-text { font-size: 1.2rem; line-height: 1.5; }
+.agreement-text span { color: transparent; }
 .login small { color: var(--soft); text-align: center; }
 
 /* Frame: the header and the controls keep their place, and only what is between them scrolls. */
