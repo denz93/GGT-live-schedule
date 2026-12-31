@@ -115,6 +115,7 @@ Proposed:
 - A run with no pay in the runbook shows "N/A" as its cost. This covers the 11 extra board runs and runs that are only on the mark-up.
 - Only the start time has a place on the timeline. A box begins there and is just wide enough for its text; its width says nothing about the end.
 - Each run has its own row, sorted by start time.
+- Only runs whose box fits completely in the part of the timeline on the screen are clear. The others are blurred and dimmed, and become clear smoothly when they come back into view.
 - The timeline is wide enough that runs starting a few minutes apart are easy to tell apart.
 - The day navigation and the filters stay at the bottom of the screen and never cover the runs.
 - Clicking a box opens the detail: the summary, then only the routes, layovers and breaks with their times. No places, trips or blocks.
@@ -123,8 +124,8 @@ Proposed:
 Proposed:
 - Make open runs stand out, with an "open only" filter.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
-- A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. Scrolling down the runs also moves it sideways to their start times. A box whose place is out of view waits at the edge of its row, marked with a dark edge on that side, so that every row always shows its run.
-- Runs that have started are dimmed.
+- A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. Scrolling it sideways also brings up the rows of the runs in that time, and scrolling down the rows moves it to their start times, each once the scrolling stops. A blurred box waits at the edge of its row.
+- Runs that have started have a paler box, with text as clear as the others, so that they do not look out of view.
 - A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as bringing a bus to the yard, is not listed.
 - The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over an hour old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
 - Runs past midnight stay on the day they started.

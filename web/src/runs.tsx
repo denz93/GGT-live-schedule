@@ -98,7 +98,8 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
 
   const scroller = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
-  const settled = useRef({ timer: 0, top: 0 });
+  /** Where the last scrolling ended, and whether the page itself is scrolling now. */
+  const rest = useRef({ timer: 0, top: 0, left: 0, own: false, touched: false });
 
   /** What is on the screen: the first and last minute, and the first row that shows fully. */
   const view = () => {
@@ -107,49 +108,74 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
     const rowHeight = (list.current!.firstElementChild as HTMLElement).offsetHeight;
     return { pixels, rowHeight, left: from + scrollLeft / pixels, right: from + (scrollLeft + clientWidth) / pixels, row: Math.min(Math.round(scrollTop / rowHeight), runs.length - 1) };
   };
-  /** A box outside the view waits at the edge of its row. Mark it, because there it is not at its place on the scale. */
+  /** Only runs whose box fits in the time on the screen are clear. The others wait at the edge of their row, blurred. */
   const mark = () => {
     const { left, right, pixels } = view();
     const rows = [...list.current!.children] as HTMLElement[];
     const widths = rows.map((row) => (row.lastElementChild as HTMLElement).offsetWidth / pixels);
-    runs.forEach((r, i) => {
-      rows[i]!.dataset.off = r.start < left ? 'left' : r.start + widths[i]! > right ? 'right' : '';
-    });
+    runs.forEach((r, i) => rows[i]!.classList.toggle('out', r.start < left || r.start + widths[i]! > right));
   };
-  /** Moves the scale sideways to the runs in view, unless the first of them already has its place in the left half. */
-  const follow = (behavior: ScrollBehavior) => {
+  const scrollTo = (to: { left?: number; top?: number }, behavior: ScrollBehavior) => {
+    const s = scroller.current!;
+    const left = Math.max(0, Math.min(to.left ?? s.scrollLeft, s.scrollWidth - s.clientWidth));
+    const top = Math.max(0, Math.min(to.top ?? s.scrollTop, s.scrollHeight - s.clientHeight));
+    if (Math.abs(left - s.scrollLeft) < 2 && Math.abs(top - s.scrollTop) < 2) return;
+    rest.current.own = behavior === 'smooth';
+    s.scrollTo({ left, top, behavior });
+  };
+  /** Moves the scale to the runs on the screen, unless the first of them already has its place in the left half. */
+  const showTime = (behavior: ScrollBehavior) => {
     const { left, right, row, pixels } = view();
     const { start } = runs[row]!;
-    if (start < left || start > (left + right) / 2) scroller.current!.scrollTo({ left: (start - from) * pixels - 8, behavior });
+    if (start < left || start > (left + right) / 2) scrollTo({ left: (start - from) * pixels - 8 }, behavior);
   };
-  const onScroll = () => {
-    mark();
-    clearTimeout(settled.current.timer);
-    settled.current.timer = window.setTimeout(() => {
-      const top = scroller.current?.scrollTop;
-      // Somebody who only moves sideways wants to look there.
-      if (top === undefined || top === settled.current.top) return;
-      settled.current.top = top;
-      follow(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
-    }, 120);
+  /** Moves the rows to the first run in the time on the screen. */
+  const showRuns = (behavior: ScrollBehavior) => {
+    const { left, rowHeight } = view();
+    const first = runs.findIndex((r) => r.start >= left);
+    scrollTo({ top: (first < 0 ? runs.length : first) * rowHeight }, behavior);
   };
+  const settle = () => {
+    const [r, s] = [rest.current, scroller.current];
+    if (!s || r.touched) return;
+    const [down, aside] = [Math.abs(s.scrollTop - r.top), Math.abs(s.scrollLeft - r.left)];
+    const { own } = r;
+    Object.assign(r, { top: s.scrollTop, left: s.scrollLeft, own: false });
+    if (own || (down < 2 && aside < 2)) return;
+    // Whichever way the person scrolled, the other direction follows.
+    (aside > down ? showRuns : showTime)(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+  };
+  const wait = () => {
+    clearTimeout(rest.current.timer);
+    rest.current.timer = window.setTimeout(settle, 120);
+  };
+  const onScroll = () => { mark(); wait(); };
+  // Never move the page under a finger, and let the person interrupt a movement.
+  const onTouchStart = () => Object.assign(rest.current, { touched: true, own: false });
+  const onTouchEnd = () => { rest.current.touched = false; wait(); };
 
   useLayoutEffect(() => {
-    // Once, on opening the day: go to the run asked for, or to the runs that start about now.
-    const wanted = runs.findIndex((r) => (runs.some((x) => x.run === selected) ? r.run === selected : live && r.start >= minute));
-    if (wanted > 0) scroller.current!.scrollTop = (wanted - 1) * view().rowHeight;
-    return () => clearTimeout(settled.current.timer);
-  }, []);
-  useLayoutEffect(() => {
-    follow('instant');
-    settled.current.top = scroller.current!.scrollTop;
+    showTime('instant');
+    Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft, own: false });
     mark();
     addEventListener('resize', mark);
     return () => removeEventListener('resize', mark);
   }, [runs]);
+  useLayoutEffect(() => {
+    // Once, on opening the day: go to the run asked for, or to the present time and the runs that start next.
+    const asked = runs.find((r) => r.run === selected);
+    const next = asked ?? (live ? runs.find((r) => r.start >= minute) : undefined);
+    if (next) {
+      const { rowHeight, pixels } = view();
+      scrollTo({ top: runs.indexOf(next) * rowHeight, left: ((asked ? asked.start : minute) - TICK - from) * pixels }, 'instant');
+      Object.assign(rest.current, { top: scroller.current!.scrollTop, left: scroller.current!.scrollLeft });
+      mark();
+    }
+    return () => clearTimeout(rest.current.timer);
+  }, []);
 
   return (
-    <section ref={scroller} className="timeline" tabIndex={0} onScroll={onScroll} aria-label={`Runs on ${longDate(date)} by start time`}>
+    <section ref={scroller} className="timeline" tabIndex={0} onScroll={onScroll} onWheel={() => { rest.current.own = false; }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} aria-label={`Runs on ${longDate(date)} by start time`}>
       <div className="scale" style={{ width: rem(to - from) }}>
         <div className="axis" aria-hidden="true">
           {ticks.map((t) => <span key={t} className={t % 60 ? '' : 'full'} style={{ left: rem(t - from) }}>{t % 60 ? shortClock(t).slice(0, -1) : shortClock(t).replace(':00', '')}</span>)}
