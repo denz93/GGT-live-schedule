@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AnalysisRun, Segment } from '../src/api/types.ts';
-import { analyse, costRanges, trend } from '../web/src/analysis-data.ts';
+import { analyse, costLevel, costRanges, costScale, trend } from '../web/src/analysis-data.ts';
 import { steps } from '../src/steps.ts';
 
 const segment = (kind: Segment['kind'], block: string | null, leave: number, arrive: number, route: string | null = null): Segment => ({ kind, block, route, trip: null, leave, arrive });
@@ -54,4 +54,14 @@ test('the trend is the straight line closest to all shake-ups', () => {
   assert.equal(trend([300, null, 200])!.direction, 'down');
   assert.equal(trend([1000, 1001, 1003])!.direction, 'flat');
   assert.deepEqual([trend([]), trend([5]), trend([null, 5])], [null, null, null]);
+});
+
+test('a run cost gets one of five levels between the lowest and highest cost of its shake-up', () => {
+  const run = (days: number, cost: string | null): AnalysisRun => ({ dayType: 'weekday', days, cost, breakMin: 0, driveMin: 0 });
+  const scale = costScale([run(4, '100.10'), run(1, '200.10'), run(5, null)])!;
+  assert.deepEqual(scale, { min: 100.1, max: 200.1, average: 120.1 });
+  assert.deepEqual(['100.10', '120.09', '120.10', '160.10', '180.09', '180.10', '200.10'].map((c) => costLevel(c, scale)), [1, 1, 2, 4, 4, 5, 5]);
+  assert.deepEqual(['50.00', '900.00'].map((c) => costLevel(c, scale)), [1, 5], 'never outside the bar');
+  assert.equal(costLevel('80.00', costScale([run(5, '80.00')])!), 3, 'one price is the middle');
+  assert.equal(costScale([run(5, null)]), null);
 });
