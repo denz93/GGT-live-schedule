@@ -64,11 +64,30 @@ test('reads a mark-up with 24-hour times', () => {
   assert.deepEqual(mixed.issues.map((i) => [i.severity, i.message]), [['review', '7:00 has no a or p, so it was read as a 24-hour time']]);
 });
 
+test('reads the weekday mark-up, with other codes and columns', () => {
+  const page = rotation([
+    line(400, [34, 'Sample'], [171, 'Bo'], [1090, 'D1P0O2'], [1340, '04:30'], [1613, 'div0o1'], [1922, '17:00']),
+    line(450, [34, 'Test'], [171, 'Cy'], [1090, 'D1P01'], [1340, '05:00'], [1613, 'div01'], [1922, '17:00']),
+    line(500, [34, 'Example'], [174, 'Di'], [2082, '*']),
+    line(550, [34, 'Other'], [174, 'Ed'], [1090, 'D1NP1'], [1340, '12:00'], [1613, 'div01'], [1922, '22:00']),
+  ]);
+  page.lines[2] = line(180, [34, 'D1'], [98, 'Mark'], [180, 'Up'], [265, 'Sunday']);
+  page.lines[3] = line(290, [34, 'Name'], [1120, 'Duty'], [1390, 'Start'], [1613, 'To'], [1971, 'End'], [2068, 'Em...'], [2295, 'Off'], [2364, 'Type']);
+  const runs: MarkupPage = { ...open, lines: open.lines.with(3, line(400, [293, '22'], [377, 'div0o1'], [824, '16:17'], [1102, '24:53'], [1278, 'divO4'])) };
+  const read = parseMarkup([page, runs]);
+  assert.deepEqual(read.issues, []);
+  assert.deepEqual(read.showUps.map((s) => [s.name, s.status, s.code, s.start, s.end]), [
+    ['Sample Bo', 'show_up', 'D1P02', 270, 1020], ['Test Cy', 'show_up', 'D1P01', 300, 1020],
+    ['Example Di', 'unavailable', null, null, null], ['Other Ed', 'show_up', 'D1NP1', 720, 1320],
+  ]);
+  assert.deepEqual(read.openRuns, [{ run: 22, fromDivision: 1, toDivision: 4, start: 977, end: 1493 }]);
+});
+
 test('flags a mark-up that does not add up', () => {
   const messages = (pages: MarkupPage[]) => parseMarkup(pages).issues.map((i) => i.message).join('\n');
   assert.match(messages([rotation(ROWS, 'Monday')]), /not a Mon/);
   assert.match(messages([rotation([line(400, [34, 'Sample'], [171, 'Bo'], [1187, '515a'], [1443, 'D1WP1'])])]), /incomplete/);
-  assert.match(messages([rotation([line(400, [34, 'Sample'], [171, 'Bo'], [1187, '515a'], [1443, 'D1WP2'], [1922, '535p'])])]), /out of sequence/);
+  assert.match(messages([rotation([line(400, [34, 'Sample'], [171, 'Bo'], [1187, '515a'], [1443, 'D1WP2'], [1922, '535p'])])]), /No show-up with code D1WP1/);
   assert.match(messages([rotation([line(400, [34, 'Sample'], [171, 'Bo'], [1187, '5I5a'])])]), /Not understood/);
 });
 
