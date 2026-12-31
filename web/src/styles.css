@@ -98,6 +98,7 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 /* Timeline: a box begins at the run's start and is as wide as its text. The end has no place on the scale. */
 .saved { padding: .1rem 1rem .4rem; font-weight: 500; font-size: .9rem; }
 .saved .quiet { padding: 0; min-height: 0; }
+.checked { padding: .4rem 1rem 1rem; color: var(--soft); font-size: .9rem; }
 .saved.waiting { overflow: hidden; animation: appear .2s 2s both; }
 @keyframes appear { from { max-height: 0; padding-block: 0; opacity: 0; } to { max-height: 4rem; } }
 .timeline { --strip: 1.75rem; --axis: 3.7rem; --row: 3.5rem; container-type: size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
@@ -329,7 +330,7 @@ thead th { color: var(--soft); font-size: .85rem; }
   .myday { padding: .1rem .6rem .35rem; min-height: 1.8rem; font-size: .95rem; }
   .daynote { padding: .3rem .6rem; font-size: .8rem; line-height: 1.35; }
   .page > .daynote { min-height: calc(2 * .8rem * 1.35 + .6rem); }
-  .saved { padding-inline: .6rem; }
+  .saved, .checked { padding-inline: .6rem; }
   .cell { padding: .25rem; font-size: .82rem; min-height: 4.75rem; }
   .cell .holiday { font-size: .65rem; }
   .names li { grid-template-columns: 1fr auto; }

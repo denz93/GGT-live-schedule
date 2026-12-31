@@ -1,11 +1,20 @@
 import type { ReactNode } from 'react';
 import { link, type View } from './app.tsx';
 import { usePreference, type Session } from './session.ts';
-import { addDays, DIVISIONS, formatDate, mediumDate, pacificNow } from './time.ts';
+import { addDays, DIVISIONS, formatDate, mediumDate, moment, pacificNow } from './time.ts';
 
 /** The bar at the bottom of the screen: the day, and what to show of it. */
 export function Controls({ view, date, children }: { view: View; date: string; children: ReactNode }) {
   return <section className="controls" aria-label="Day and filters"><DateBar view={view} date={date} />{children}</section>;
+}
+
+/** When the data on the page came from the server, and a way to ask for it again. */
+export function Checked({ at, loading, error, reload }: { at: string; loading: boolean; error: string | null; reload: () => void }) {
+  return (
+    <p className="checked" role="status">
+      {error ?? `Last checked ${moment(at)}.`} <button type="button" className="quiet" disabled={loading} onClick={reload}>{loading ? 'Checking…' : 'Check again'}</button>
+    </p>
+  );
 }
 
 function DateBar({ view, date }: { view: View; date: string }) {

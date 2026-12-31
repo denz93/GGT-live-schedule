@@ -12,7 +12,7 @@ import { useData, usePreference, type Session } from './session.ts';
 import { clock, daysBetween, duration, longDate, moment, shortClock, shortDate, useNow } from './time.ts';
 
 export function Runs({ session, date, selected }: { session: Session; date: string; selected: number | null }) {
-  const { data, error, savedAt, reload } = useData<Day>(`day?date=${date}`, session.token, (s) => savedDay(s, date));
+  const { data, error, savedAt, reload } = useData<Day>(`day?date=${date}`, session.token, { read: (s) => savedDay(s, date) });
   const scale = useCostScale(session.token, data?.signup?.start ?? null);
   const [divisions, setDivisions] = useDivisions(session);
   const [only, setOnly] = usePreference<'open' | null>(session, 'only', null);
@@ -33,7 +33,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
     if (!data || savedAt) return;
     void readSaved().then((s) => {
       const saved = s?.days.find((d) => d.date === date);
-      if (saved && saved.markupConfirmedAt !== data.markupConfirmedAt) void keepSaved(session.token, { force: true });
+      if (saved && (data.markupConfirmedAt ?? '') > (saved.markupConfirmedAt ?? '')) void keepSaved(session.token, { force: true });
     });
   }, [data, savedAt, date, session.token]);
 
@@ -59,7 +59,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
         </div>
         <input className="find" type="search" inputMode="numeric" placeholder="Run no." aria-label="Find a run by number" value={search} onChange={(e) => setSearch(e.target.value.replace(/\D/g, ''))} />
       </Controls>
-      {selected && <RunSheet session={session} date={date} run={selected} possible={driverNote(data, possible, selected, myRow)} onClose={() => { location.hash = link('runs', date); }} />}
+      {selected && <RunSheet session={session} date={date} run={selected} day={data} possible={driverNote(data, possible, selected, myRow)} onClose={() => { location.hash = link('runs', date); }} />}
     </div>
   );
 }
@@ -82,10 +82,10 @@ function MyDay({ day, saved, row, run }: { day: Day | null; saved: boolean; row:
 }
 
 /** Says that this is the saved copy. While the newest one is on its way, only if that takes long. */
-function SavedNote({ at, error, reload }: { at: string; error: string | null; reload: () => void }) {
+export function SavedNote({ at, error, reload }: { at: string; error: string | null; reload: () => void }) {
   return (
     <p className={`saved${error ? '' : ' waiting'}`} role="status">
-      Saved copy from {moment(at)}. {error ? <>Newer open runs may be missing. <button type="button" className="quiet" onClick={reload}>Try again</button></> : 'Looking for changes…'}
+      Saved copy from {moment(at)}. {error ? <>A newer mark-up may be missing. <button type="button" className="quiet" onClick={reload}>Try again</button></> : 'Looking for changes…'}
     </p>
   );
 }

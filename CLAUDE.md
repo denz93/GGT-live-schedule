@@ -139,6 +139,7 @@ Proposed:
 - While the present time is not on the screen, a button leads back to it: an arrow in the strip above the hours, at the right edge when the present is later than the time on the screen, at the left edge when it is earlier. It shows the present time, live to the second, and never covers the hours. A day without the line for the current time has no button.
 - Closing the run detail returns to the page where it was opened, such as Show-ups.
 - Changing the day never moves the date buttons or the rest of the layout.
+- What the API answered for a day (runs and show-ups), a run and the analysis is kept in the browser, and the site asks the server as little as possible.
 - The run list and run detail also work without a connection, from a copy saved on the device, because a runbook does not change during a sign-up.
 
 Proposed:
@@ -149,7 +150,9 @@ Proposed:
 - A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. The rows follow once the sideways scrolling stops, also when the movement was slanted. Scrolling down the rows leaves the timeline where it is, unless that leaves no clear run on the screen: then it moves to the start of the first row.
 - Runs that have started have a paler box, with text as clear as the others, so that they do not look out of view.
 - A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as reporting and turning in, is not listed.
-- The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over an hour old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
+- The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over six hours old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
+- How long an answer is used without asking again (`web/src/answers.ts`): 5 minutes for today or tomorrow while there is no mark-up, 1 hour once it is in, and for later days; 24 hours for past days, run details and the analysis. A newer saved schedule that shows another mark-up ends it earlier. Show-ups and Analysis say when they were last checked and have a "Check again" button.
+- These answers include the names on the show-ups of the days a driver looked at. Like the saved copy, they are removed at logout or when the login ends. Without a connection they are shown as a saved copy.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
 - Design for phones first.
@@ -169,7 +172,7 @@ Proposed (`src/assign.ts`):
 - When no driver is left for a run, the site says so. It never shows an estimate as certain: the words are "possible run", and the page says that the dispatcher decides.
 - The driver's own line above the timeline gives the show-up and the possible run. The run's box has a green frame, and a green line runs down the rows from the show-up arrow. While the show-up is earlier than the time on the screen, the arrow waits at the left edge and points that way. A day other than today opens there.
 - The Show-ups page lists every driver's possible run, and the detail of an open run says who may get it.
-- The saved copy names no drivers, so all of this needs a connection.
+- The saved copy of the schedule names no drivers, so without a connection this works only for days that the driver has already looked at.
 
 ### 3. Login (Decided)
 - The whole site is for drivers only. A driver logs in with their name and seniority number. No email, no password.
@@ -186,11 +189,12 @@ Proposed:
 - Coordinator uploads use a separate, strong credential. A driver login can never upload.
 
 ### 4. Personal view (Decided)
-- Preferences stay in the browser's local storage.
+- Preferences stay in the browser's local storage, the filters included, tied to the driver who is logged in.
 - The driver sees a personal calendar: days off, hold-down, show-up times.
 - The calendar tab is switched off for now (`MY_CALENDAR` in `web/src/app.tsx`). The owner decides later what to do with it.
 
 Proposed:
+- Every choice is kept for each driver separately, so that two drivers on one device do not share them, and it stays after logout: divisions, "Open", the days counted in the analysis, the two shake-ups compared there, and whether its table is open. The run number search and a tapped chart column are not kept, because they are for one look only.
 - For each day the mark-up wins, then the hold-down list in effect, then the bid result.
 - A new sign-up ends the hold-downs of the one before. Until a new list arrives, the bid result counts.
 - When the papers do not say, as for most holidays, show "not known" instead of a guess.
@@ -213,7 +217,7 @@ Proposed:
 - Columns start at zero, so that small changes do not look big. The change is written above them.
 - Above the columns, the same values are a line over a narrow scale with a dashed trend line, the straight line closest to all shake-ups. Its change is written out. Below 0.5% it says "no clear trend".
 - All shake-ups fit on the screen without scrolling sideways. When there is no room for every value, tapping a column shows its value.
-- It needs a connection. `GET /api/analysis` sends one line per run without its number.
+- It needs a connection the first time, and then once a day. `GET /api/analysis` sends one line per run without its number.
 
 ### 6. Hosting (Decided)
 - The site is a single page application on GitHub Pages. Use hash routing or a 404 fallback, because Pages serves only static files.
@@ -277,6 +281,6 @@ Steps 1 to 6 are built. Step 7 needs the owner's Netlify and GitHub settings; th
 ## Working on the code
 
 - `npm run typecheck`, `npm test`, `npm run build`. The database tests need `TEST_DATABASE_URL`, an empty PostgreSQL 18 database. README.md has the rest.
-- `src/import/` reads the files, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site. `web/sw.js` is the service worker that keeps the site's own files for use offline; `web/src/offline.ts` keeps the schedule.
+- `src/import/` reads the files, `src/api/` answers the site, `netlify/functions/` only connects the API to Netlify, `web/` is the site. `web/sw.js` is the service worker that keeps the site's own files for use offline; `web/src/offline.ts` keeps the schedule and the answers of the API. When a page needs a field that older answers do not have, raise `FORMAT` there.
 - Change tables with a new file in `db/migrations/`, never by editing one that was applied.
 - The upload function opens files while running that Netlify's bundler does not find: they are listed in `netlify.toml`. After changing `pdfjs-dist` or `tesseract.js`, bundle the functions with `@netlify/zip-it-and-ship-it` and read a scan with the result, because the ordinary tests do not catch a missing file.

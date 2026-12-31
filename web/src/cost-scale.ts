@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Analysis } from '../../src/api/types.ts';
 import { costScale, type CostScale } from './analysis-data.ts';
-import { CACHE } from './offline.ts';
+import { isFresh } from './answers.ts';
+import { CACHE, keepAnswer, readAnswer } from './offline.ts';
 import { loadSession, request } from './session.ts';
+import { pacificNow } from './time.ts';
 
 /** By the start of the shake-up. */
 interface Kept { readAt: number; scales: Record<string, CostScale | null> }
@@ -32,6 +34,15 @@ async function keep(kept: Kept, token: string) {
   }
 }
 
+/** The same answer as on the Analysis tab, so that the server is asked only once for both. */
+async function readAnalysis(token: string, start: string): Promise<Analysis> {
+  const kept = await readAnswer<Analysis>('analysis');
+  if (kept?.data.signups.some((s) => s.start === start) && isFresh('analysis', kept, pacificNow().date, Date.now(), null)) return kept.data;
+  const data = await request<Analysis>('analysis', token);
+  await keepAnswer('analysis', { data, savedAt: new Date().toISOString() }, token);
+  return data;
+}
+
 /** What the runs of the shake-up that starts on `start` cost. Null until it is known. It is kept on the device, also for use without a connection. */
 export function useCostScale(token: string, start: string | null): CostScale | null {
   const [scales, setScales] = useState<Kept['scales']>({});
@@ -43,7 +54,7 @@ export function useCostScale(token: string, start: string | null): CostScale | n
       if (left) return;
       if (kept) setScales(kept.scales);
       if (kept && Date.now() - kept.readAt < (kept.scales[start] ? KNOWN_MS : MISSING_MS)) return;
-      const { signups } = await request<Analysis>('analysis', token);
+      const { signups } = await readAnalysis(token, start);
       const next = Object.fromEntries(signups.map((s) => [s.start, costScale(s.runs)]));
       if (!left) setScales(next);
       await keep({ readAt: Date.now(), scales: next }, token);
