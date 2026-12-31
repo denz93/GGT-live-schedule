@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AnalysisRun, Segment } from '../src/api/types.ts';
-import { analyse, costRanges } from '../web/src/analysis-data.ts';
+import { analyse, costRanges, trend } from '../web/src/analysis-data.ts';
 import { steps } from '../src/steps.ts';
 
 const segment = (kind: Segment['kind'], block: string | null, leave: number, arrive: number, route: string | null = null): Segment => ({ kind, block, route, trip: null, leave, arrive });
@@ -41,4 +41,13 @@ test('the analysis weighs each run by the days it operates, and leaves runs with
   assert.equal(analyse([], 'week', ranges).average, null);
   assert.deepEqual(costRanges([[run('sunday', 1, '9.99', 0, 0)]]), [{ from: 999, to: 999 }], 'one price is one range');
   assert.deepEqual(costRanges([[run('sunday', 1, null, 0, 0)]]), []);
+});
+
+test('the trend is the straight line closest to all shake-ups', () => {
+  const up = trend([100, 130, 120, 150])!;
+  assert.deepEqual([up.direction, up.first, up.last], ['up', 0, 3]);
+  assert.ok(Math.abs(up.from - 104) < 1e-9 && Math.abs(up.to - 146) < 1e-9, `${up.from} ${up.to}`);
+  assert.equal(trend([300, null, 200])!.direction, 'down');
+  assert.equal(trend([1000, 1001, 1003])!.direction, 'flat');
+  assert.deepEqual([trend([]), trend([5]), trend([null, 5])], [null, null, null]);
 });

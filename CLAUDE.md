@@ -175,6 +175,7 @@ Proposed:
 ### 5. Shake-up analysis (Decided)
 - A history chart of the total cost of all runs, and one of the average cost per run, for every shake-up.
 - All run costs in five ranges between the lowest and the highest cost, with the number of runs in each range compared between shake-ups.
+- Each history chart shows a trend line, so that a driver sees whether it goes up or down.
 - History charts of the average break per run and the average drive time per run. Drive time leaves out deadheads by car.
 
 Proposed:
@@ -184,6 +185,8 @@ Proposed:
 - The ranges are equal steps over the costs of all shake-ups together, so a new runbook with a new lowest or highest cost moves them.
 - A break is the same as in the run detail. A run without a break counts as 0. Drive time is trips and deadheads by bus, not DHP and not "duties as assigned".
 - Columns start at zero, so that small changes do not look big. The change is written above them.
+- Above the columns, the same values are a line over a narrow scale with a dashed trend line, the straight line closest to all shake-ups. Its change is written out. Below 0.5% it says "no clear trend".
+- All shake-ups fit on the screen without scrolling sideways. When there is no room for every value, tapping a column shows its value.
 - It needs a connection. `GET /api/analysis` sends one line per run without its number.
 
 ### 6. Hosting (Decided)
