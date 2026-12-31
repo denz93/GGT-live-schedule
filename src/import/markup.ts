@@ -43,9 +43,17 @@ export function isMarkup(lines: string[]): boolean {
   return lines.some((l) => /Rotation list result|Workdays to Cover/i.test(l));
 }
 
+/** The text reader takes a zero for the letter O, or for both: `div0o1` is div01. */
 const division = (text: string) => {
-  const m = /^d[il1]v[0oO]([1-4])$/i.exec(text);
+  const m = /^d[il1]v[0oO]{1,2}([1-4])$/i.exec(text);
   return m ? Number(m[1]) : null;
+};
+
+/** A show-up code: division, one or two letters and a number, such as D1WP1, D1P01 or D1NP1. */
+const showUpCode = (text: string) => {
+  const m = /^(D\d[A-NP-Z]{1,2})([\dO]{1,3})$/.exec(text);
+  const number = m?.[2]!.replace(/0?O/g, '0');
+  return number && /^\d{1,2}$/.test(number) ? `${m![1]}${number}` : null;
 };
 
 /** The text reader takes a capital I at the start of a name for a small l. */
@@ -69,7 +77,7 @@ export function parseMarkup(pages: MarkupPage[]): Markup {
     if (!date) error('Date not found');
     else if (serviceDate && serviceDate !== date) error(`Date ${date} differs from ${serviceDate} on the first page`);
     serviceDate ??= date;
-    const printedDay = /Mark-?Up (Sun|Mon|Tue|Wed|Thu|Fri|Sat)/i.exec(text.join('\n'))?.[1];
+    const printedDay = /Mark[- ]?Up (Sun|Mon|Tue|Wed|Thu|Fri|Sat)/i.exec(text.join('\n'))?.[1];
     if (date && printedDay && printedDay !== WEEKDAYS[weekdayOf(date)]) error(`${date} is not a ${printedDay}`);
 
     const footer = text.findIndex((t) => t.startsWith('HASTUS'));
@@ -94,11 +102,11 @@ export function parseMarkup(pages: MarkupPage[]): Markup {
     }
 
     const board = /Div[0oO]([1-4]).*Rotation list result/i.exec(text.join('\n'))?.[1];
-    const header = text.findIndex((t) => /^Name Start Duty To End/.test(t));
+    const header = text.findIndex((t) => /^Name (Start Duty|Duty Start) To End/.test(t));
     if (!board || header < 0) return void error('Neither a rotation list nor a list of open runs');
     const column = (name: string) => page.lines[header]!.find((w) => w.text.startsWith(name))!;
-    // Names end well before the Start column, whose values are right aligned under the heading.
-    const nameLimit = column('Start').x0 - 100;
+    // Names end well before the next column, Start or Duty, whose values are right aligned under the heading.
+    const nameLimit = Math.min(column('Start').x0, column('Duty').x0) - 100;
     const emLimit = page.lines[header]!.find((w) => /^Em/.test(w.text))?.x0 ?? Infinity;
 
     page.lines.slice(header + 1, bodyEnd).forEach((line, i) => {
@@ -114,9 +122,10 @@ export function parseMarkup(pages: MarkupPage[]): Markup {
         const time = parseClock(cell.text, row.start);
         if (time !== null && row.start === null) row.start = time;
         else if (time !== null && row.end === null) row.end = time;
-        else if (/^D\dW[A-Z]\d{1,2}$/.test(cell.text)) row.code = cell.text;
+        else if (showUpCode(cell.text)) row.code = showUpCode(cell.text);
         else if (cell.text === 'OFF') row.status = 'off';
-        else if (/^x$/i.test(cell.text) && cell.x0 >= emLimit - 60) row.status = 'unavailable';
+        // The small x under Em... is sometimes read as a star.
+        else if (/^[x×*]$/i.test(cell.text) && cell.x0 >= emLimit - 60) row.status = 'unavailable';
         else if (division(cell.text) === null) bad.push(cell.text);
       }
       const label = `division ${board}, line ${i + 1}`;
@@ -144,16 +153,20 @@ export function parseMarkup(pages: MarkupPage[]): Markup {
   if (!hasOpenRuns) issues.push({ severity: 'review', where: 'mark-up', message: 'No page of open runs' });
   if (!showUps.length) issues.push({ severity: 'review', where: 'mark-up', message: 'No rotation list' });
 
-  // Codes such as D1WP4 are numbered from 1 in each group, so a misread or skipped line shows up here.
-  const next = new Map<string, number>();
+  // The codes of a group are numbered from 1, not always in the order of the list, so a misread or skipped line shows up here.
+  const groups = new Map<string, number[]>();
   for (const row of showUps) {
-    const m = row.code && /^(D(\d)W[A-Z])(\d+)$/.exec(row.code);
+    const m = row.code && /^(D(\d)[A-Z]+)(\d+)$/.exec(row.code);
     if (!m) continue;
-    const expected = (next.get(m[1]!) ?? 0) + 1;
-    if (Number(m[2]) !== row.division || Number(m[3]) !== expected) {
-      issues.push({ severity: 'review', where: `division ${row.division}, line ${row.position}`, message: `Code ${row.code} is out of sequence` });
-    }
-    next.set(m[1]!, Number(m[3]));
+    const where = `division ${row.division}, line ${row.position}`;
+    const numbers = groups.get(m[1]!) ?? [];
+    if (Number(m[2]) !== row.division) issues.push({ severity: 'review', where, message: `Code ${row.code} is of another division` });
+    if (numbers.includes(Number(m[3]))) issues.push({ severity: 'review', where, message: `Code ${row.code} is listed twice` });
+    groups.set(m[1]!, [...numbers, Number(m[3])]);
+  }
+  for (const [group, numbers] of groups) {
+    const missing = Array.from({ length: Math.max(...numbers) }, (_, i) => i + 1).filter((n) => !numbers.includes(n));
+    if (missing.length) issues.push({ severity: 'review', where: `division ${group[1]}`, message: `No show-up with code ${missing.map((n) => group + n).join(', ')}` });
   }
   const seen = new Set<number>();
   for (const open of openRuns) {

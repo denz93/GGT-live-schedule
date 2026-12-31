@@ -60,13 +60,14 @@ Every source changes over time, each on its own cycle. Store each import as a ne
   - Holidays can run Sunday/holiday service or weekday service. Take it from the book's holiday table, not from the calendar.
 
 ### Mark-up: changes daily
-- Known sample: Sunday 2026-12-20, printed the evening before.
+- Known samples: Sunday 2026-12-20 (times with letters) and Wednesday 2026-12-30 (24-hour times), each printed the day before.
 - The coordinator provides it every day as a scan (Decided). It is an image with no text, so it needs OCR and a check by a person.
 - Tested: `tesseract.js` read all times, run numbers and codes on the sample correctly, in about 4 seconds for 3 pages. It made small name errors, such as a capital I read as a lowercase l.
-- Times can be printed with a letter (`437a`, `7:00a`) or in 24-hour notation (`13:00`, `23:00`). Read both (Decided). In 24-hour notation, an end that is earlier than the start is after midnight. In a mark-up that also uses letters, a time such as `7:00` is flagged for review, because its letter may have been missed. No 24-hour sample has been read yet.
+- Times can be printed with a letter (`437a`, `7:00a`) or in 24-hour notation (`13:00`, `23:00`). Read both (Decided). In 24-hour notation, an end that is earlier than the start is after midnight. In a mark-up that also uses letters, a time such as `7:00` is flagged for review, because its letter may have been missed. An end can also be printed past 24: `24:53`.
 - "Rotation list result", one page per division: driver, show-up time, show-up code, end time, or OFF.
+- The two samples differ: codes are D1WP1 and D1WN1 on the Sunday, D1P01 and D1NP1 on the Wednesday, not always in order, and the Duty column can come before Start. A small x under "Em..." means unavailable.
 - "Workdays to Cover": the open runs, with start and end.
-- An open run may be missing from the runbook (9881 in the sample). Show it with the mark-up's times and "no detail available".
+- An open run may be missing from the runbook (9881 in the Sunday sample, 9701 to 9704 in the Wednesday one). Show it with the mark-up's times and "no detail available".
 - Checked: the sample's run numbers, start times and end times for all six other open runs match the December runbook.
 - Likely, not confirmed: the show-up order is alphabetical with a rotating starting point, not seniority order.
 
