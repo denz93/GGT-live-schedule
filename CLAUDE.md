@@ -132,6 +132,8 @@ Proposed:
 - DH (deadhead) is driving a bus or a car while not in service, such as back to the yard. DHP (deadhead passenger) is riding along. The detail shows both.
 - In the detail, breaks are highlighted, and layovers in a dimmer shade of the same colour.
 - A run that starts at 11:00 a.m. or later is a night run, driven by the night extra board: the drivers whose show-up is at 11:00 a.m. or later. The timeline must tell day and night runs apart.
+- Moving the timeline sideways smoothly brings the first run of that time to the top left, right below the hours and never under them, from above or from below. This also works for the last runs of the day, so there is empty room below them.
+- Closing the run detail returns to the page where it was opened, such as Show-ups.
 - Changing the day never moves the date buttons or the rest of the layout.
 - The run list and run detail also work without a connection, from a copy saved on the device, because a runbook does not change during a sign-up.
 
@@ -139,7 +141,7 @@ Proposed:
 - Make open runs stand out, with an "open only" filter.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
 - Night runs have a violet box with a small moon, on a tinted part of the timeline that begins at 11:00 a.m. A strip above the hours says "Day runs" or "Night runs". An open night run stays orange, with the moon.
-- A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. Scrolling it sideways also brings up the rows of the runs in that time, once the scrolling stops. Scrolling down the rows leaves the timeline where it is, unless that leaves no clear run on the screen: then it moves to the start of the first row.
+- A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. The rows follow once the sideways scrolling stops, also when the movement was slanted. Scrolling down the rows leaves the timeline where it is, unless that leaves no clear run on the screen: then it moves to the start of the first row.
 - Runs that have started have a paler box, with text as clear as the others, so that they do not look out of view.
 - A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as reporting and turning in, is not listed.
 - The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over an hour old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
@@ -192,6 +194,7 @@ Proposed:
 ### 5. Shake-up analysis (Decided)
 - A history chart of the total cost of all runs, and one of the average cost per run, for every shake-up.
 - All run costs in five ranges between the lowest and the highest cost, with the number of runs in each range compared between shake-ups.
+- Numbers are rounded so that they are easy to compare: the total cost to $100, the average cost per run and the range limits to whole dollars, the average break and drive time to 10 minutes. Every range begins and ends at a multiple of $5.
 - Each history chart shows a trend line, so that a driver sees whether it goes up or down.
 - History charts of the average break per run and the average drive time per run. Drive time leaves out deadheads by car.
 
@@ -199,7 +202,8 @@ Proposed:
 - It is a tab for every driver, like the run costs themselves. It reads only runbooks: no mark-ups, no holidays.
 - The default is a normal week, where a run counts once for every day it operates, because shake-ups differ in length and the last one has no known end. A choice at the bottom counts one weekday, Saturday or Sunday instead.
 - Runs without pay in the runbook are left out of the costs and ranges, but count in the breaks and drive time.
-- The ranges are equal steps over the costs of all shake-ups together, so a new runbook with a new lowest or highest cost moves them.
+- The ranges are equal steps over the costs of all shake-ups together, widened to multiples of $5. A cost exactly between two ranges counts in the higher one. A new runbook with a new lowest or highest cost can move them.
+- Changes in percent, the trend and the line come from the exact values, not the rounded ones.
 - A break is the same as in the run detail. A run without a break counts as 0. Drive time is trips and deadheads by bus, not DHP and not "duties as assigned".
 - Columns start at zero, so that small changes do not look big. The change is written above them.
 - Above the columns, the same values are a line over a narrow scale with a dashed trend line, the straight line closest to all shake-ups. Its change is written out. Below 0.5% it says "no clear trend".

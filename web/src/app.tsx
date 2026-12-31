@@ -15,7 +15,7 @@ export interface Route { view: View; date: string; run: number | null }
 /** My calendar is switched off until the owner decides what to do with it. The page itself is still there. */
 const MY_CALENDAR: boolean = false;
 
-/** The page is in the address after `#`: `#/runs/2027-01-10/36`. GitHub Pages only ever sees the part before it. */
+/** The page is in the address after `#`: `#/runs/2027-01-10/36`. A run opens over the page it was chosen on. GitHub Pages only ever sees the part before it. */
 function readRoute(): Route {
   const [view, date, run] = location.hash.replace(/^#\/?/, '').split('/');
   return {
@@ -75,7 +75,7 @@ export function App() {
       </header>
       <main>
         {view === 'runs' && <Runs session={session} date={route.date} selected={route.run} />}
-        {view === 'show-ups' && <ShowUps session={session} date={route.date} />}
+        {view === 'show-ups' && <ShowUps session={session} date={route.date} selected={route.run} />}
         {view === 'analysis' && <Analysis session={session} />}
         {view === 'mine' && session.role === 'driver' && <MyCalendar session={session} date={route.date} />}
         {view === 'upload' && <Upload session={session} />}

@@ -100,9 +100,10 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .saved .quiet { padding: 0; min-height: 0; }
 .saved.waiting { overflow: hidden; animation: appear .2s 2s both; }
 @keyframes appear { from { max-height: 0; padding-block: 0; opacity: 0; } to { max-height: 4rem; } }
-.timeline { --axis: 3.2rem; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
+.timeline { --axis: 3.2rem; --row: 3.1rem; container-type: size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 .timeline:focus-visible { outline-offset: -3px; }
-.scale { position: relative; min-width: 100%; min-height: 100%; padding-bottom: .5rem; }
+/* The room at the bottom lets the last row come up to the hours too. */
+.scale { position: relative; min-width: 100%; min-height: 100%; padding-bottom: max(.5rem, 100cqh - var(--axis) - .35rem - var(--row)); }
 .axis { position: sticky; top: 0; z-index: 3; height: var(--axis); background: var(--fog); border-bottom: 1px solid var(--soft); font: 500 .85rem/1 var(--condensed); color: var(--soft); font-variant-numeric: tabular-nums; }
 .axis > span { position: absolute; bottom: .35rem; padding-left: .25rem; }
 .axis .full { font-weight: 700; font-size: 1rem; color: var(--ink); }
@@ -132,7 +133,7 @@ input, select { background: var(--paper); border: 1px solid var(--soft); border-
 .tick.full { background: var(--soft); }
 .now { position: absolute; inset-block: var(--axis) 0; width: 2px; margin-left: -1px; background: var(--orange); }
 .scale ol { position: relative; margin-top: .35rem; }
-.scale li { display: flex; height: 3.1rem; padding-bottom: .2rem; }
+.scale li { display: flex; height: var(--row); padding-bottom: .2rem; }
 .scale li > i { flex: none; }
 /* A box always stays at its start time. It is blurred while it does not fit in the time on the screen. */
 .run { flex: none; height: 100%; width: max-content; display: flex; flex-direction: column; justify-content: center; padding: 0 .4rem; border-radius: 4px; --box: var(--run); background: var(--box); text-decoration: none; white-space: nowrap; font: 500 .85rem/1.25 var(--condensed); font-variant-numeric: tabular-nums; scroll-margin: calc(var(--axis) + .4rem) 1rem 1rem; }
