@@ -3,8 +3,11 @@ import type { DayType, Holiday, Issue, Roster, RunDay, Runbook, Segment, Segment
 import { bidDivision } from './seniority.ts';
 import { divisionOf, notSunday, parseDate, parseDuration, parseMoney, parseTime, weekdayOf } from './values.ts';
 
-/** Left edges of the columns in the HASTUS "Run Book report", in points. */
+/** Left edges of the columns in the HASTUS "Run Book report", in points, when "Between" is printed at BETWEEN_X. */
 const COL = { block: 30, route: 66, type: 100, trip: 131, between: 172, leave: 415, arrive: 460, time: 508, spread: 553, pay: 600 };
+const BETWEEN_X = 170.6;
+
+const DAY_NAMES = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 
 const KINDS: Record<string, SegmentKind> = { Rpt: 'report', Sot: 'sign_on', Tin: 'turn_in' };
 
@@ -23,7 +26,10 @@ export function parseRunbook(pages: TextLine[][]): Runbook {
   const head = runPages[0]?.map((l) => l.text).join('\n') ?? '';
   const effectiveDate = parseDate(/Effective: (\S+)/.exec(head)?.[1] ?? '');
   // The R can start a hair outside the page, where pdf.js skips it. The September 2026 book does this.
-  const bookCode = /oster set: (\S+)/.exec(head)?.[1];
+  const rosterSet = /oster set: (\S+)/.exec(head)?.[1];
+  // The June 2025 book has "ggt" there, and its code only on the title pages.
+  const titled = /RUN BOOK No\. (\d\d-[A-Z]{3})\b/.exec(titlePages.flatMap((p) => p.map((l) => l.text)).join('\n'))?.[1];
+  const bookCode = rosterSet && /^\d\d-[A-Z]{3}$/.test(rosterSet) ? rosterSet : titled ?? rosterSet;
   if (!effectiveDate || !bookCode) throw new Error('Could not read the effective date and book code from the runbook.');
   if (weekdayOf(effectiveDate) !== 0) issues.push(notSunday(effectiveDate));
   for (const page of runPages) {
@@ -35,13 +41,14 @@ export function parseRunbook(pages: TextLine[][]): Runbook {
   const printed = /HASTUS \S+ - \S+ (\d\d\/\d\d\/\d{4})/.exec(runPages[0]?.map((l) => l.text).join('\n') ?? '');
 
   const { runDays, driverOff } = parseRuns(runPages, issues);
-  const rosters = parseRosters(dutyPages, issues);
+  const holidays = parseHolidays(titlePages, issues);
+  const rosters = parseRosters(dutyPages, issues, holidays);
   const book: Runbook = {
     kind: 'runbook',
     bookCode,
     effectiveDate,
     printed: printed ? parseDate(printed[1]!) : null,
-    holidays: parseHolidays(titlePages, issues),
+    holidays,
     places: parsePlaces(titlePages),
     rosters,
     runDays,
@@ -52,22 +59,26 @@ export function parseRunbook(pages: TextLine[][]): Runbook {
   return book;
 }
 
-/** The service level table, one line per holiday. */
+/**
+ * The service level table, one line per holiday. The words give the service. The letter in front of them does not:
+ * some books use A for Sunday and B for weekday service, others number the lines A, B, C, and others have no letter.
+ * A second table can list ordinary workdays that run Sunday service, such as the day after Christmas.
+ */
 export function parseHolidays(pages: TextLine[][], issues: Issue[]): Holiday[] {
   const holidays: Holiday[] = [];
   let found = false;
   for (const page of pages) {
-    const top = page.findIndex((l) => l.text.includes('DATE HOLIDAY IS OBSERVED'));
+    const top = page.findIndex((l) => /DATE HOLIDAY IS OBSERVED|DATE \(REGULAR WORKDAY\)/.test(l.text));
     if (top < 0) continue;
-    found = true;
+    if (page[top]!.text.includes('DATE HOLIDAY IS OBSERVED')) found = true;
     for (const line of page.slice(top + 1)) {
-      const m = /^(.+?) (?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day, (\w+ \d{1,2}, \d{4}) ([ABC])\. /.exec(line.text);
-      const date = m && parseDate(m[2]!);
-      if (!m || !date) {
+      const m = /^(.+?) ((?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day), (\w+ \d{1,2}, \d{4}) (?:[A-Z]\. ?)?(.+)$/.exec(line.text);
+      const date = m && parseDate(m[3]!);
+      const service = m && serviceOf(m[4]!);
+      if (!m || !date || !service || DAY_NAMES[weekdayOf(date)] !== m[2]!.toUpperCase()) {
         issues.push({ severity: 'error', where: `page ${line.page}`, message: `Holiday line not understood: ${line.text}` });
         continue;
       }
-      const service = m[3] === 'A' ? 'sunday' : m[3] === 'B' ? 'weekday' : 'blended';
       holidays.push({ date, name: m[1]!.replaceAll('’', "'"), service });
       if (service === 'blended') {
         issues.push({ severity: 'review', where: date, message: 'Blended service: the book lists special runs that this parser has never seen' });
@@ -76,6 +87,13 @@ export function parseHolidays(pages: TextLine[][], issues: Issue[]): Holiday[] {
   }
   if (!found) issues.push({ severity: 'error', where: 'title pages', message: 'Holiday table not found' });
   return holidays;
+}
+
+function serviceOf(text: string): Holiday['service'] | null {
+  if (/^Blended\b/i.test(text)) return 'blended';
+  if (/^Sunday(?: ?\/ ?Holiday| Schedule)$/i.test(text)) return 'sunday';
+  if (/^Weekday(?: \(Working(?: Holiday)?\))?$/i.test(text)) return 'weekday';
+  return null;
 }
 
 /** Place abbreviations, printed in one or two columns of code and name. */
@@ -120,42 +138,60 @@ function joinNear(items: TextItem[], gap = 4.5): TextItem[] {
   return out;
 }
 
-/** "Duty Break Down": which run each roster works on each day. */
-export function parseRosters(pages: TextLine[][], issues: Issue[]): Roster[] {
+/**
+ * "Duty Break Down": which run each roster works on each day. The hours and pay stand before or after the holidays.
+ * On a holiday column DAS means duties as assigned: the roster works, but the book gives no run, so it is left out.
+ */
+export function parseRosters(pages: TextLine[][], issues: Issue[], holidays: Holiday[]): Roster[] {
   const rosters: Roster[] = [];
+  const reported = new Set<string>();
+  const report = (severity: Issue['severity'], where: string, message: string) => {
+    if (!reported.has(message)) issues.push({ severity, where, message });
+    reported.add(message);
+  };
   for (const page of pages) {
-    const header = page.find((l) => l.text.startsWith('Duty Sun Mon'));
+    const header = page.find((l) => /^Duty Sun Mon Tue Wed Thur? Fri Sat\b/i.test(l.text));
     if (!header) {
       issues.push({ severity: 'error', where: `page ${page[0]?.page}`, message: 'Duty break down has no header' });
       continue;
     }
-    const holidayDates = page
+    const dates = page
       .filter((l) => l.y < header.y + 20)
-      .flatMap((l) => l.items.map((i) => parseDate(i.text)))
-      .filter((d, i): d is string => d !== null && i > 0);
-    const dates = holidayDates.filter((d) => !page.some((l) => l.text.startsWith('EFFECTIVE') && parseDate(l.text) === d));
+      .flatMap((l) => l.items)
+      .sort((a, b) => a.x - b.x)
+      .flatMap((i) => {
+        const m = /^(\d{1,2}\/\d{1,2}\/)(?:20)?(\d\d)$/.exec(i.text);
+        const date = m && parseDate(`${m[1]}20${m[2]}`);
+        if (!date) return [];
+        if (holidays.some((h) => h.date === date)) return [date];
+        // The June 2025 book prints 07/04/26 for July 4, 2025. The holiday table has the full date with its weekday.
+        const meant = holidays.find((h) => h.date.slice(5) === date.slice(5));
+        if (meant) report('review', 'duty break down', `Holiday column ${i.text} read as ${meant.date}, the date in the holiday table`);
+        else report('error', 'duty break down', `Holiday column ${i.text} is not in the holiday table`);
+        return [meant?.date ?? date];
+      });
     for (const line of page) {
       if (!/^\d{1,4} (?:\d|OFF)/.test(line.text)) continue;
       const cells = line.items.map((i) => i.text);
-      const values = cells.slice(1, 8 + dates.length);
-      if (cells.length !== 10 + dates.length || !values.every((v) => /^(\d{1,4}|OFF)$/.test(v))) {
+      const values = cells.slice(1).filter((c) => !/^\d+h\d\d$|^\$[\d,]+\.\d\d$/.test(c));
+      const valid = values.every((v, i) => /^(\d{1,4}|OFF)$/.test(v) || (i >= 7 && v === 'DAS'));
+      if (cells.length !== 10 + dates.length || values.length !== 7 + dates.length || !valid) {
         issues.push({ severity: 'error', where: `page ${line.page}`, message: `Duty line not understood: ${line.text}` });
         continue;
       }
-      const runs = values.map((v) => (v === 'OFF' ? null : Number(v)));
+      const run = (v: string) => (v === 'OFF' ? null : Number(v));
       const roster = Number(cells[0]);
       rosters.push({
         roster,
         division: bidDivision(roster),
         groupRelief: roster >= 9900,
-        week: runs.slice(0, 7),
-        holidays: dates.map((date, i) => ({ date, run: runs[7 + i]! })),
+        week: values.slice(0, 7).map(run),
+        holidays: dates.flatMap((date, i) => (values[7 + i] === 'DAS' ? [] : [{ date, run: run(values[7 + i]!) }])),
       });
     }
   }
   return rosters;
 }
-
 
 function dayTypeOf(header: string): { dayType: DayType; weekdays: number[] } | null {
   const text = header.replace(/\s+/g, ' ');
@@ -171,12 +207,28 @@ function dayTypeOf(header: string): { dayType: DayType; weekdays: number[] } | n
 const inColumn = (items: TextItem[], from: number, to: number) => items.filter((i) => i.x >= from && i.x < to);
 
 /**
- * Removes the typed remarks beside some trips, such as "DH @ 9:15am has 1 DHP": how many drivers ride along.
- * They sit beside a trip or slightly above it, and are not part of the run.
+ * Some books are printed larger than others, all columns by the same factor (April 2026: 1.27).
+ * Brings a page back to the size that COL is for.
+ */
+function toStandardSize(page: TextLine[], header: TextLine): TextLine[] {
+  const between = header.items.find((i) => i.text === 'Between');
+  const scale = between ? between.x / BETWEEN_X : 1;
+  if (Math.abs(scale - 1) < 0.02) return page;
+  return page.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, x: i.x / scale, width: i.width / scale })) }));
+}
+
+const REMARK = /^(?:DH )?@ ?\d{1,2}:?\d{2}[ap]m (?:Block #\d+ )?has \d+ DHPs?(?: \w+-(?: ?\w+)?)?$/;
+/** The end of a remark, such as "R7-D2", can be separate pieces, some printed twice. */
+const REMARK_END = /^-?(?:D|R|GGT)\d{1,2}-?$/;
+
+/**
+ * Removes the typed remarks beside some trips, such as "DH @ 9:15am has 1 DHP" or "@1:00pm Block #901 has 1 DHP D1-R7":
+ * how many drivers ride along. They sit beside a trip or slightly above it, and are not part of the run.
  */
 function withoutNotes(line: TextLine): TextLine[] {
-  const items = line.items.filter((i) => !/^DH @ \d{1,2}:\d{2}[ap]m has \d+ DHPs?$/.test(i.text));
-  if (items.length === line.items.length) return [line];
+  const remark = line.items.find((i) => REMARK.test(i.text));
+  if (!remark) return [line];
+  const items = line.items.filter((i) => !REMARK.test(i.text) && !(i.x > remark.x && REMARK_END.test(i.text)));
   return items.length ? [{ ...line, items, text: items.map((i) => i.text).join(' ') }] : [];
 }
 
@@ -192,12 +244,13 @@ function parseRuns(pages: TextLine[][], issues: Issue[]) {
       issues.push({ severity: 'error', where: `page ${page[0]?.page}`, message: 'Run table header not found' });
       continue;
     }
-    for (const line of page.slice(top + 1).flatMap(withoutNotes)) {
+    for (const line of toStandardSize(page, page[top]!).slice(top + 1).flatMap(withoutNotes)) {
       if (line.text.startsWith('HASTUS')) continue;
       const where = `page ${line.page}`;
       const bad = (message: string) => issues.push({ severity: 'error', where, message: `${message}: ${line.text}` });
 
-      const off = /^DRIVER OFF (.+)$/.exec(line.text);
+      // The D can start outside the page, like the R of "Roster set".
+      const off = /^D?RIVER OFF (.+)$/.exec(line.text);
       if (off) {
         driverOff.set(lastRun, off[1]!);
         continue;
@@ -279,6 +332,28 @@ function readSegment(draft: Draft, line: TextLine): boolean {
     draft.spread.push(value);
   }
   if (block) draft.block = block;
+  if (time && parseDuration(time) !== arrive - leave) {
+    draft.issues.push({ severity: 'error', where: `page ${line.page}`, message: `Run ${draft.run}: trip length does not match its times: ${line.text}` });
+  }
+
+  if (route === 'DHP') {
+    const rides = readRides(between);
+    if (!rides || rides[0]!.leave !== leave || rides.at(-1)!.arrive !== arrive) return false;
+    draft.segments.push(...rides);
+    return true;
+  }
+  if (route === 'PtTime' && !type && !trip) {
+    // Paid time after the driving, up to the hours the book prints. June 2025 has it once and does not explain it.
+    draft.issues.push({ severity: 'review', where: `run ${draft.run} ${draft.dayType}`, message: `"PtTime" is stored as duties as assigned: ${line.text}` });
+    draft.segments.push({ kind: 'das', block: null, route: null, trip: null, places: splitPlaces(between), leave, arrive });
+    return true;
+  }
+  if (route === 'DHCar') {
+    // Going by car, without a block number.
+    if (type || trip) return false;
+    draft.segments.push({ kind: 'car', block: null, route: null, trip: null, places: splitPlaces(between), leave, arrive });
+    return true;
+  }
 
   let kind: SegmentKind;
   let places: string[];
@@ -286,27 +361,20 @@ function readSegment(draft: Draft, line: TextLine): boolean {
   if (KINDS[type] && !route) {
     kind = KINDS[type]!;
     places = splitPlaces(between);
-  } else if (route === 'DHP') {
-    // For example "Rte132: R4(810a)-D1(858a)": riding route 132 as a passenger.
-    const m = /^Rte(\w+): *(\S+?)\(\d+[apx]\)-(\S+?)\(\d+[apx]\)$/.exec(between);
-    if (!m) return false;
-    kind = 'ride';
-    routeOut = m[1]!;
-    places = [m[2]!, m[3]!];
   } else {
     if (type !== '' && type !== 'DH') return false;
-    kind = route === 'DAS' ? 'das' : route === 'CAR' ? 'car' : type === 'DH' ? 'deadhead' : 'trip';
-    if (kind === 'trip' && !trip) return false;
+    kind = route === 'DAS' ? 'das' : route === 'CAR' || route === 'TAXI' ? 'car' : type === 'DH' ? 'deadhead' : 'trip';
+    if (kind === 'trip' && (!trip || !/^\d/.test(route))) return false;
     routeOut = kind === 'trip' || kind === 'deadhead' ? route : null;
     if (!route) return false;
     places = splitPlaces(between);
   }
-  if (time && parseDuration(time) !== arrive - leave) {
-    draft.issues.push({ severity: 'error', where: `page ${line.page}`, message: `Run ${draft.run}: trip length does not match its times: ${line.text}` });
-  }
-  const working = kind !== 'report' && kind !== 'sign_on' && kind !== 'turn_in' && kind !== 'ride';
+  const working = kind !== 'report' && kind !== 'sign_on' && kind !== 'turn_in';
   // A deadhead's schedule number is the block's own number, so it must agree with the block carried down.
-  if (kind === 'deadhead' && trip !== draft.block) {
+  // One in the June 2026 book has a number of five digits like a trip. That says nothing about the block.
+  if (kind === 'deadhead' && /^\d{5}$/.test(trip)) {
+    draft.issues.push({ severity: 'review', where: `run ${draft.run} ${draft.dayType}`, message: `Deadhead has the trip number ${trip} instead of its block number` });
+  } else if (kind === 'deadhead' && trip !== draft.block) {
     draft.issues.push({ severity: 'error', where: `page ${line.page}`, message: `Run ${draft.run}: deadhead ${trip} is not on block ${draft.block}` });
   }
   draft.segments.push({
@@ -319,6 +387,23 @@ function readSegment(draft: Draft, line: TextLine): boolean {
     arrive,
   });
   return true;
+}
+
+/**
+ * One or more rides as a passenger, such as "Rte132: R4(810a)-D1(858a)" or
+ * "Rte72: R4(600a)-D1(700a), WAIT, Rte50: R1(710a)-R7(720a)". Null if anything in it is not understood.
+ */
+function readRides(text: string): Segment[] | null {
+  const rides: Segment[] = [];
+  for (const part of text.split(/, */)) {
+    if (part === 'WAIT') continue;
+    const m = /^Rte(\w+): *(\S+?)\((\d+[apx])\)-(\S+?)\((\d+[apx])\)$/.exec(part);
+    const leave = m && parseTime(m[3]!);
+    const arrive = m && parseTime(m[5]!);
+    if (!m || leave === null || arrive === null) return null;
+    rides.push({ kind: 'ride', block: null, route: m[1]!, trip: null, places: [m[2]!, m[4]!], leave, arrive });
+  }
+  return rides.length ? rides : null;
 }
 
 function finishRun(draft: Draft, line: TextLine): RunDay | null {
@@ -408,12 +493,16 @@ function checkRunbook(book: Runbook, driverOff: Map<number, string>) {
     const expected = [...roster.week.keys()].filter((d) => roster.week[d] === null);
     const text = driverOff.get(roster.roster);
     if (!roster.groupRelief && text !== undefined) {
-      const names = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-      const printed = names.flatMap((n, i) => (text.includes(n) ? [i] : []));
+      const printed = DAY_NAMES.flatMap((n, i) => (text.includes(n) ? [i] : []));
       if (printed.join() !== expected.join()) error(`roster ${roster.roster}`, `Days off differ: "${text}" against the duty break down`);
     }
   }
+  const readRosters = new Set(book.rosters.map((r) => r.roster));
   for (const [key, day] of byKey) {
-    if (!used.has(key) && !day.operatedByExtraBoard) error(`run ${key}`, 'On no roster in the duty break down');
+    if (used.has(key) || day.operatedByExtraBoard) continue;
+    // Two books print weekend runs that no roster works, although the roster of that number was read and is off then.
+    // Without that roster, a line of the duty break down was probably missed.
+    if (readRosters.has(day.run)) issues.push({ severity: 'review', where: `run ${key}`, message: 'The book lists this run, but no roster works it' });
+    else error(`run ${key}`, 'On no roster in the duty break down');
   }
 }

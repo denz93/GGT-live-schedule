@@ -48,17 +48,23 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - A file whose effective date is not a Sunday is refused.
 
 ### Runbook: changes each sign-up
-- Known: September 2026 (effective 2026-09-13), December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
+- Known: June 2025 (effective 2025-06-08), December 2025 (effective 2025-12-14), April 2026 (effective 2026-04-12), June 2026 (effective 2026-06-14), September 2026 (effective 2026-09-13), December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
 - PDF with real text; `pdftotext -layout` reads it.
 - Holds the days each run operates, holiday service, and for each run and day type: blocks, routes, trips, places, times, on-duty time, spread, paid hours, and pay at four rate steps.
-- Each book has 94 or 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. The site shows them like any other run, without a filter or a mark (Decided).
+- The books from September 2026 on have 94 or 95 weekday runs, 48 Saturday and 48 Sunday/holiday; the older ones 89 to 93, and 51 to 54. Of the weekday runs, 11 (1 to 5 in the older books) are marked "OPERATED BY EXTRA BOARD" and have no pay figures. The site shows them like any other run, without a filter or a mark (Decided).
 - Traps:
   - "MONDAY THROUGH FRIDAY EXCEPT HOLIDAY EXCEPT FRIDAY" means Monday to Thursday. Ten of the 11 extra board runs are like this, so Friday has 85 runs.
   - An `x` after a time means after midnight: `1253x` is 12:53 a.m. the next day.
   - The place list can wrap onto the next line.
-  - Typed remarks such as "DH @ 9:15am has 1 DHP" can sit beside a trip (September 2026). They are not part of the run and are not stored.
+  - Typed remarks such as "DH @ 9:15am has 1 DHP" (September 2026) or "@1:00pm Block #901 has 1 DHP D1-R7" (June 2026) can sit beside a trip. They are not part of the run and are not stored.
+  - A book can be printed at another size (April 2026). The parser finds the size from the "Between" heading.
+  - One DHP line can hold two rides, with or without "WAIT" between them. They are stored as two rides with their own times.
+  - TAXI (June 2025) and DHCar (June 2026) are stored as a deadhead by car.
+  - "PtTime" (run 199, June 2025) is paid time after the driving. The book does not explain it. It is stored as duties as assigned and flagged.
   - Only the first and last time of each trip is given, not the times between.
-  - Holidays can run Sunday/holiday service or weekday service. Take it from the book's holiday table, not from the calendar.
+  - Holidays can run Sunday/holiday service or weekday service. Take it from the book's holiday table, not from the calendar, and from the words there: the letter in front (A, B, C) means the service in some books and only numbers the lines in others.
+  - Ordinary workdays can run Sunday service too, listed in a table of their own (December 26, 2025 and January 2, 2026). They are stored like holidays. A roster with DAS on such a day works without a known run.
+  - A run can be in the book although no roster works it (33 on weekends in December 2025, 308 on weekends in June 2025). It is flagged, not refused, when the roster of that number was read.
 
 ### Mark-up: changes daily
 - Known samples: Sunday 2026-12-20 (times with letters) and Wednesday 2026-12-30 (24-hour times), each printed the day before.
