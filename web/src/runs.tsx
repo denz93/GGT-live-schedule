@@ -294,7 +294,7 @@ function Timeline({ all, runs, date, selected, driver, showUp, mine, scale }: Ti
               <i style={{ width: rem(r.start - from) }} />
               <a className={`run${r.start >= NIGHT ? ' night' : ''}${r.open ? ' open' : ''}${r.run === mine ? ' mine' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
                 <span className="line"><b>{r.run}</b>{r.start >= NIGHT && <Moon label="Night run" />}{r.open && <em>{r.run === mine ? 'You?' : 'Open'}</em>}{r.cost !== null && <Cost cost={r.cost} scale={scale} />}</span>
-                <span className="line"><span><strong>{shortClock(r.start)}</strong>–{shortClock(r.end)}</span><span>{r.onDuty === null ? 'hours N/A' : duration(r.onDuty)}</span></span>
+                <span className="line"><span><strong>{shortClock(r.start)}</strong>–{shortClock(r.end)}</span>{r.onDuty !== null && <span>{duration(r.onDuty)}</span>}</span>
                 {r.cost !== null && scale && <CostBar level={costLevel(r.cost, scale)} />}
               </a>
             </li>

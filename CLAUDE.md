@@ -124,6 +124,7 @@ Proposed:
 - The run box shows the cost in whole dollars. The run detail keeps the cents.
 - Below the text, a bar of five parts fills up with the cost, like a battery. The five steps are equal, between the lowest and the highest run cost of the shake-up on the screen.
 - A small arrow before the cost means that the run pays more than the average of its shake-up, the average of a normal week as in the analysis. The bar alone does not show that: the average is in the second of the five steps, because a few runs cost much more than the others. Runs of all day types count together.
+- A run whose total work hours are not known, because it is only on the mark-up, shows no hours in its box, and "N/A" in the run detail.
 - A run with no pay in the runbook shows no cost and no bar in its box, and "N/A" in the run detail. This covers the 11 extra board runs and runs that are only on the mark-up.
 - Only the start time has a place on the timeline. A box begins there and is just wide enough for its text; its width says nothing about the end.
 - Each run has its own row, sorted by start time.
@@ -131,6 +132,7 @@ Proposed:
 - A run box always stays at its start time on the timeline. It never slides along to stay in view.
 - The timeline is wide enough that runs starting a few minutes apart are easy to tell apart.
 - The day navigation and the filters stay at the bottom of the screen and never cover the runs.
+- The buttons for the day before and the day after are big and have a border, with a gap to the date, so that a tap meant for them does not open the calendar.
 - Clicking a box opens the detail: the summary, then only the routes, deadheads, layovers and breaks with their times. No places, trips or blocks.
 - DH (deadhead) is driving a bus or a car while not in service, such as back to the yard. DHP (deadhead passenger) is riding along. The detail shows both.
 - In the detail, breaks are highlighted, and layovers in a dimmer shade of the same colour.
