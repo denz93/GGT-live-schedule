@@ -201,6 +201,19 @@ Proposed:
 - Treat everything behind this login as visible to every driver.
 - The coordinator uses a separate, strong credential. A driver login can upload, but never correct, approve or remove.
 
+### 3b. Agreement (Decided)
+- Before using the site, a driver goes through every point of an agreement, one at a time, and agrees to each.
+- The points: the site uses the District's information and only shows it in another way, without altering it; and reading PDF files can lead to errors, so drivers use the site at their own risk; and the site is only for Golden Gate Transit drivers in the Bus Division and must not be shared with outsiders; and possible runs are the site's own estimate, while the dispatcher decides. The wording is formal.
+- A driver who does not agree sees a screen that says they cannot use the site, with a button to open the agreement again.
+- The text appears letter by letter, so that drivers read it.
+- A progress bar, not text, shows which point the driver is at. It has one part for each point.
+
+Proposed (`web/src/agreement.tsx`):
+- It comes after the login, once for each driver on each device. The answer stays in the browser, also after logout, and is not sent to the server. The coordinator is not asked.
+- "I agree" works only when the whole point is on the screen. A device set to reduce motion shows the text at once.
+- Until the driver has agreed, the site asks the server for nothing and saves no schedule.
+- When the meaning of a point changes, raise `VERSION` there, and every driver is asked again.
+
 ### 4. Personal view (Decided)
 - Preferences stay in the browser's local storage, the filters included, tied to the driver who is logged in.
 - The driver sees a personal calendar: days off, hold-down, show-up times.
