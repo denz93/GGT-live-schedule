@@ -10,7 +10,6 @@ export interface Run {
   onDuty: number | null;
   /** Highest pay rate, as text such as "123.45". Null means none is listed, shown as N/A. */
   cost: string | null;
-  extraBoard: boolean;
   open: boolean;
 }
 

@@ -6,20 +6,19 @@ import { keepSaved, readSaved } from './offline.ts';
 import { RunSheet } from './run-sheet.tsx';
 import { savedDay } from './schedule.ts';
 import { useData, usePreference, type Session } from './session.ts';
-import { clock, cost, daysBetween, duration, longDate, moment, shortClock, signupText, useNow } from './time.ts';
+import { clock, cost, daysBetween, duration, longDate, moment, shortClock, shortDate, useNow } from './time.ts';
 
 export function Runs({ session, date, selected }: { session: Session; date: string; selected: number | null }) {
   const { data, error, savedAt, reload } = useData<Day>(`day?date=${date}`, session.token, (s) => savedDay(s, date));
   const [divisions, setDivisions] = useDivisions(session);
-  const [only, setOnly] = usePreference<'open' | 'xb' | null>(session, 'only', null);
+  const [only, setOnly] = usePreference<'open' | null>(session, 'only', null);
   const [search, setSearch] = useState('');
 
   const inDivision = useMemo(() => data?.runs.filter((r) => !divisions.length || (r.startDivision !== null && divisions.includes(r.startDivision))) ?? [], [data, divisions]);
   const shown = useMemo(
-    () => inDivision.filter((r) => (search ? String(r.run).startsWith(search) : only === 'open' ? r.open : only === 'xb' ? r.extraBoard : true)),
+    () => inDivision.filter((r) => (search ? String(r.run).startsWith(search) : only === 'open' ? r.open : true)),
     [inDivision, search, only]);
-  const count = { open: inDivision.filter((r) => r.open).length, xb: inDivision.filter((r) => r.extraBoard).length };
-  const toggle = (value: 'open' | 'xb') => setOnly(only === value ? null : value);
+  const open = inDivision.filter((r) => r.open).length;
 
   useEffect(() => {
     // A mark-up that is newer than the saved schedule: save it again, so that the open runs are there offline too.
@@ -32,7 +31,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
 
   return (
     <div className="page">
-      {data && <DayNote day={data} saved={savedAt !== null} />}
+      <DayNote day={data} saved={savedAt !== null} />
       {savedAt && <SavedNote at={savedAt} error={error} reload={reload} />}
       {error && !savedAt && <p className="notice error" role="alert">{error} <button type="button" className="quiet" onClick={reload}>Try again</button></p>}
       {!data && !error && <p className="notice">Loading runs…</p>}
@@ -47,8 +46,7 @@ export function Runs({ session, date, selected }: { session: Session; date: stri
       <Controls view="runs" date={date}>
         <div className="filters">
           <DivisionPicker chosen={divisions} onChange={setDivisions} label="Divisions where the run starts" />
-          <button type="button" className="chip open" aria-pressed={only === 'open'} onClick={() => toggle('open')}>Open {data?.markupConfirmedAt ? count.open : ''}</button>
-          <button type="button" className="chip xb" aria-pressed={only === 'xb'} onClick={() => toggle('xb')}><span className="wide">Extra board </span><span className="narrow">XB </span>{data ? count.xb : ''}</button>
+          <button type="button" className="chip open" aria-pressed={only === 'open'} onClick={() => setOnly(only === 'open' ? null : 'open')}>Open <span className="count">{data?.markupConfirmedAt ? open : ''}</span></button>
         </div>
         <input className="find" type="search" inputMode="numeric" placeholder="Run no." aria-label="Find a run by number" value={search} onChange={(e) => setSearch(e.target.value.replace(/\D/g, ''))} />
       </Controls>
@@ -68,13 +66,15 @@ function SavedNote({ at, error, reload }: { at: string; error: string | null; re
 
 const SERVICE = { weekday: 'weekday', saturday: 'Saturday', sunday: 'Sunday and holiday' };
 
-function DayNote({ day, saved }: { day: Day; saved: boolean }) {
+/** Keeps its room while the day is loading, so that the timeline does not move. */
+function DayNote({ day, saved }: { day: Day | null; saved: boolean }) {
+  if (!day) return <p className="daynote" />;
   return (
     <p className="daynote">
       {day.holiday && <strong>{day.holiday}. </strong>}
       {day.service && `${day.runs.length} runs, ${SERVICE[day.service]} service. `}
-      {day.signup && `Shake-up ${signupText(day.signup)}. `}
-      {day.markupConfirmedAt ? `Mark-up confirmed ${moment(day.markupConfirmedAt)}.` : saved ? 'No mark-up in the saved copy, so open runs are not shown.' : 'No mark-up for this day yet, so open runs are not shown.'}
+      {day.signup && `Shake-up from ${shortDate(day.signup.start)}${day.signup.end ? ` to ${shortDate(day.signup.end)}` : ''}. `}
+      {day.markupConfirmedAt ? `Mark-up confirmed ${moment(day.markupConfirmedAt)}.` : saved ? 'No mark-up in the saved copy, so no open runs.' : 'No mark-up yet, so no open runs.'}
     </p>
   );
 }
@@ -84,7 +84,11 @@ const MINUTE = 0.25;
 /** Room for a box, in minutes. The text of the longest box is a little narrower. */
 const BOX = 38;
 const TICK = 15;
+/** Runs from 11:00 a.m. on are night runs, for the drivers of the night extra board. */
+const NIGHT = 11 * 60;
 const rem = (minutes: number) => `${minutes * MINUTE}rem`;
+
+const Moon = ({ label }: { label?: string }) => <i className="moon" role={label && 'img'} aria-label={label} />;
 
 function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date: string; selected: number | null }) {
   const now = useNow();
@@ -179,17 +183,22 @@ function Timeline({ all, runs, date, selected }: { all: Run[]; runs: Run[]; date
     <section ref={scroller} className="timeline" tabIndex={0} onScroll={onScroll} onWheel={() => { rest.current.own = false; }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} aria-label={`Runs on ${longDate(date)} by start time`}>
       <div className="scale" style={{ width: rem(to - from) }}>
         <div className="axis" aria-hidden="true">
+          <div className="shifts">
+            {from < NIGHT && <b style={{ width: rem(Math.min(to, NIGHT) - from) }}><span>Day runs</span></b>}
+            {to > NIGHT && <b className="night"><span><Moon />Night runs, from 11:00a</span></b>}
+          </div>
           {ticks.map((t) => <span key={t} className={t % 60 ? '' : 'full'} style={{ left: rem(t - from) }}>{t % 60 ? shortClock(t).slice(0, -1) : shortClock(t).replace(':00', '')}</span>)}
           {live && <time className="flag" style={{ left: `max(2.9rem, ${rem(minute - from)})` }}>{clock(Math.floor(minute)).replace(' ', `:${String(now.seconds % 60).padStart(2, '0')} `)}</time>}
         </div>
+        {to > NIGHT && <div className="dusk" style={{ left: rem(Math.max(0, NIGHT - from)) }} aria-hidden="true" />}
         {ticks.slice(1).map((t) => <i key={t} className={t % 60 ? 'tick' : 'tick full'} style={{ left: rem(t - from) }} />)}
         {live && <div className="now" style={{ left: rem(minute - from) }} aria-hidden="true" />}
         <ol ref={list}>
           {runs.map((r) => (
             <li key={r.run}>
               <i style={{ width: rem(r.start - from) }} />
-              <a className={`run${r.open ? ' open' : r.extraBoard ? ' xb' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
-                <span className="line"><b>{r.run}</b>{r.open && <em>Open</em>}{r.extraBoard && <em>XB</em>}<span>{cost(r.cost)}</span></span>
+              <a className={`run${r.start >= NIGHT ? ' night' : ''}${r.open ? ' open' : ''}${live && minute >= r.start ? ' done' : ''}`} href={link('runs', date, r.run)}>
+                <span className="line"><b>{r.run}</b>{r.start >= NIGHT && <Moon label="Night run" />}{r.open && <em>Open</em>}<span>{cost(r.cost)}</span></span>
                 <span className="line"><span><strong>{shortClock(r.start)}</strong>–{shortClock(r.end)}</span><span>{r.onDuty === null ? 'hours N/A' : duration(r.onDuty)}</span></span>
               </a>
             </li>

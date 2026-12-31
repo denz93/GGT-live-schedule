@@ -51,7 +51,7 @@ Every source changes over time, each on its own cycle. Store each import as a ne
 - Known: December 2026 (effective 2026-12-13) and January 2027 (effective 2027-01-10).
 - PDF with real text; `pdftotext -layout` reads it.
 - Holds the days each run operates, holiday service, and for each run and day type: blocks, routes, trips, places, times, on-duty time, spread, paid hours, and pay at four rate steps.
-- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. Highlight these as XB work, except when the bid result gives one to a driver (run 199 in both known sign-ups).
+- Each book has 95 weekday runs, 48 Saturday and 48 Sunday/holiday. Of the weekday runs, 11 are marked "OPERATED BY EXTRA BOARD" and have no pay figures. The site shows them like any other run, without a filter or a mark (Decided).
 - Traps:
   - "MONDAY THROUGH FRIDAY EXCEPT HOLIDAY EXCEPT FRIDAY" means Monday to Thursday. Ten of the 11 extra board runs are like this, so Friday has 85 runs.
   - An `x` after a time means after midnight: `1253x` is 12:53 a.m. the next day.
@@ -121,15 +121,20 @@ Proposed:
 - A run box always stays at its start time on the timeline. It never slides along to stay in view.
 - The timeline is wide enough that runs starting a few minutes apart are easy to tell apart.
 - The day navigation and the filters stay at the bottom of the screen and never cover the runs.
-- Clicking a box opens the detail: the summary, then only the routes, layovers and breaks with their times. No places, trips or blocks.
+- Clicking a box opens the detail: the summary, then only the routes, deadheads, layovers and breaks with their times. No places, trips or blocks.
+- DH (deadhead) is driving a bus or a car while not in service, such as back to the yard. DHP (deadhead passenger) is riding along. The detail shows both.
+- In the detail, breaks are highlighted, and layovers in a dimmer shade of the same colour.
+- A run that starts at 11:00 a.m. or later is a night run, driven by the night extra board: the drivers whose show-up is at 11:00 a.m. or later. The timeline must tell day and night runs apart.
+- Changing the day never moves the date buttons or the rest of the layout.
 - The run list and run detail also work without a connection, from a copy saved on the device, because a runbook does not change during a sign-up.
 
 Proposed:
 - Make open runs stand out, with an "open only" filter.
 - "Total work hours" is the runbook's ON DUTY TIME. Spread and paid hours go in the detail.
+- Night runs have a violet box with a small moon, on a tinted part of the timeline that begins at 11:00 a.m. A strip above the hours says "Day runs" or "Night runs". An open night run stays orange, with the moon.
 - A line every 15 minutes, with 5 minutes about 20 pixels wide. The timeline opens at the present time. Scrolling it sideways also brings up the rows of the runs in that time, once the scrolling stops. Scrolling down the rows leaves the timeline where it is, unless that leaves no clear run on the screen: then it moves to the start of the first row.
 - Runs that have started have a paler box, with text as clear as the others, so that they do not look out of view.
-- A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as bringing a bus to the yard, is not listed.
+- A layover is a wait with the same bus. A break is 30 minutes or more between two buses. Checked: with this rule the breaks add up to the runbook's unpaid time in 368 of the 382 runs by day type in both books. Other work, such as reporting and turning in, is not listed.
 - The saved copy (`GET /api/schedule`) covers yesterday and the next 130 days, as far as a sign-up covers them. It includes the open runs known when it was saved, but no show-ups, because those name drivers. It is saved after login, again when it is over an hour old or a new mark-up is seen, and removed at logout or when the login ends. The page says when it shows the saved copy.
 - Runs past midnight stay on the day they started.
 - Show which mark-up is in use and its date, and say so clearly when the day has none yet.
